@@ -10,8 +10,9 @@ shared-interface decisions, and the next integration milestones.
 
 - `src/cutin/`: concrete scenario/record models, native IDM, four-phase cut-in,
   the headless highway-env adapter, and basic trajectory evaluation are implemented.
-  The evaluator can score runs against supplied TTC and LCT targets. The CLI
-  serves the local Web page with `cutin web`. Scenario generation is pending.
+  The evaluator can score runs against supplied TTC and LCT targets. The Bayesian
+  optimizer can propose candidates and accept scalar feedback. The CLI serves
+  the local Web page with `cutin web`.
 - `tests/simulation/adapters/highway_env/`: real controller and adapter integration
   tests, including complete motion records and JSON export.
 - `tests/test_skeleton.py`: public import and unimplemented-workflow smoke checks.
@@ -39,7 +40,7 @@ src/cutin/
       optimizers/
         interface.py                  Candidate proposal/feedback interface
         random/optimizer.py           RandomOptimizer skeleton
-        bo/optimizer.py               BOOptimizer skeleton
+        bo/optimizer.py               Sequential GP/EI proposal and feedback
   simulation/
     interface.py                      Simulator interface
     adapters/
@@ -63,9 +64,10 @@ its translators, optimizer, simulator, and evaluator. Its optimization loop and
 the adapter's physics loop have separate owners. Saving and playback belong at
 the outer user-workflow boundary.
 
-The generation flow still stops explicitly at the unimplemented generator.
-Search strategies and candidate selection are pending. Direct simulation is
-available through the adapter.
+Direct simulation is available through the adapter as shown below. The complete
+generation workflow, including integration with the optimizer and selection of
+the final result, is pending. See [the BO component guide](docs/BO_OPTIMIZER.md)
+for dependencies and usage.
 
 ## Run a concrete scenario
 
