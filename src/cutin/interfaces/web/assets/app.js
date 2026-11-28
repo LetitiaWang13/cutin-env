@@ -41,6 +41,14 @@ export function initialPositionIssues(scenario, vehicle, clearance = 0.1) {
 export function quantity(value, unit) {
   return value === null ? 'n/a' : `${value.toFixed(3)} ${unit}`;
 }
+export function robustnessText({lane_change_time_s, robustness}) {
+  const lct = quantity(lane_change_time_s ?? null, 's');
+  if (!robustness) return `Observed LCT: ${lct} · Robustness score: not scored`;
+  const score = quantity(robustness.score_s, 's');
+  const reasons = robustness.unavailable_reasons.map(reason => reason.replaceAll('_', ' '));
+  const detail = reasons.length ? ` — ${reasons.join(', ')}` : '';
+  return `Observed LCT: ${lct} · Robustness score (Ag ${robustness.aggressiveness}): ${score}${detail}`;
+}
 export function validateReplay(data) {
   // Takes the saved {record, metrics}; returns the internal replay {log, metrics, hz}.
   const {record, metrics} = data;
@@ -203,6 +211,7 @@ async function start() {
     $('seek').disabled = $('play').disabled = !record.log.entries.length;
     $('play').classList.toggle('replay-ready', !!record.log.entries.length);
     const m = record.metrics;
+    $('robustness').textContent = robustnessText(m);
     $('assessment').textContent = `${m.assessment_status} · termination: ${record.log.termination_reason} · ego collision: ${m.ego_collision} · gap warning: ${m.gap_warning} · TTC warning: ${m.ttc_warning} · cut-in merge: ${mergeText(m.cut_in)}`;
     const source = record.log.record;
     $('metrics').textContent = JSON.stringify({id, metrics: m, simulation: source.simulation, backend_version: source.backend_version, controller_version: source.controller_version}, null, 2);

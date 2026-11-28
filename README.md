@@ -224,8 +224,10 @@ uv run --locked cutin web --port 8000 --runs-directory runs
 Open http://127.0.0.1:8000. The page runs the default scenario on load and shows it
 under "Demo Run" (kept in memory, never saved). "Run and save" writes a run folder
 `runs/<date-time>-<name>/` holding `record.json` (the full `ScenarioRecord`) and
-`metrics.json` (a Web display summary based on the evaluator's collision, gap,
-and TTC results). The page lists only runs from the current browser session.
+`metrics.json` (the evaluation summary, including observed LCT and robustness).
+Web runs use the default aggressiveness level and save its thresholds, margins,
+and any reason the score is unavailable. Older runs without scoring data display
+"not scored". The page lists only runs from the current browser session.
 
 The archived MVP notes remain in `docs/mvp/` ([README](docs/mvp/README.md),
 [design](docs/mvp/DESIGN.md), [handover](docs/mvp/HANDOVER.md),

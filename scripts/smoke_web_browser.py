@@ -1,5 +1,6 @@
 """Optional Chromium smoke; run with uv's --with playwright dependency."""
 
+import json
 import os
 import re
 from pathlib import Path
@@ -88,6 +89,13 @@ with TemporaryDirectory() as directory:
             ).json()
             assert saved["record"]["scenario"]["ego"]["speed_mps"] == 26.425
             assert saved["record"]["scenario"]["front"]["x_m"] == 1234.125
+            metrics = saved["metrics"]
+            score = metrics["robustness"]["score_s"]
+            assert score is not None
+            expect(page.locator("#robustness")).to_have_text(
+                f"Observed LCT: {metrics['lane_change_time_s']:.3f} s · "
+                f"Robustness score (Ag 5): {score:.3f} s"
+            )
             page.get_by_role("button", name="Unsafe regression").click()
             expect(front).to_have_value("170")
             expect(page.locator("#position-errors")).to_be_hidden()
@@ -99,6 +107,9 @@ with TemporaryDirectory() as directory:
             page.get_by_role("button", name="Run and save").click()
             expect(page.locator("#status")).to_contain_text("Loaded")
             assert "ego collision: true" in page.locator("#assessment").inner_text()
+            expect(page.locator("#robustness")).to_contain_text(
+                "Robustness score (Ag 5): n/a"
+            )
             # The collision ends the run, so the last recorded tick is the seek max.
             last_tick = page.locator("#seek").get_attribute("max")
             assert 0 < int(last_tick) < 200
@@ -138,8 +149,12 @@ with TemporaryDirectory() as directory:
             assert page.locator("#saved option").count() == 3
             page.locator("#saved").select_option(label="Input 1")
             expect(page.locator("#status")).to_contain_text("-Input 1.")
+            del metrics["robustness"], metrics["lane_change_time_s"]
+            (folder / "metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
             page.get_by_role("button", name="Load saved run").click()
-            expect(page.locator("#status")).to_contain_text("Loaded 20")
+            expect(page.locator("#robustness")).to_contain_text(
+                "Robustness score: not scored"
+            )
             # A reload is a new session: earlier runs stay on disk but leave the list.
             page.reload()
             expect(page.locator("#status")).to_contain_text("Ready.")

@@ -29,6 +29,12 @@ def test_unnamed_run_is_saved_and_reloadable(web, defaults, http):
     saved = json.loads(content)
     assert status == 200 and set(saved) == {"record", "metrics"}
     assert saved["metrics"]["assessment_status"] == "complete"
+    assert saved["metrics"]["lane_change_time_s"] is None
+    assert saved["metrics"]["robustness"]["score_s"] is None
+    assert saved["metrics"]["robustness"]["unavailable_reasons"] == [
+        "no_valid_cutin_ttc",
+        "merge_not_started",
+    ]
     assert len(saved["record"]["frames"]) == 3
     assert json.loads(http(web, "GET", "/api/runs")[1])["ids"] == [identifier]
 

@@ -2,10 +2,11 @@
 
 from dataclasses import asdict, dataclass
 
-from cutin.config import EvaluationConfig
+from cutin.config import EvaluationConfig, GenerationConfig
 from cutin.core.record import ScenarioRecord
 from cutin.evaluation.evaluator import Evaluator
 from cutin.evaluation.metrics.ttc import observe_pair as observe_pair
+from cutin.generation.optim.translators.aggressiveness import AggressivenessTranslator
 
 # Names shown in the page; the record's own field for the cut-in vehicle is `cutin`.
 LABELS = {"ego": "ego", "front": "front", "cutin": "cut_in"}
@@ -19,7 +20,10 @@ class Warnings:
 
 def summarize(record: ScenarioRecord, warnings: Warnings) -> dict:
     frames = record.frames
-    result = Evaluator(EvaluationConfig()).evaluate(record)
+    aggressiveness = GenerationConfig().aggressiveness
+    targets = AggressivenessTranslator().translate(aggressiveness)
+    result = Evaluator(EvaluationConfig(robustness_targets=targets)).evaluate(record)
+    robustness = result.robustness
     if record.termination_reason == "collision":
         status = "complete" if result.ego_collision else "non_target_collision"
     elif record.termination_reason == "horizon" and not result.collision:
@@ -40,6 +44,16 @@ def summarize(record: ScenarioRecord, warnings: Warnings) -> dict:
         "first_ego_collision_tick": result.first_ego_collision_tick,
         "collision_roles": [LABELS[role] for role in result.collision_roles],
         "pairs": pairs,
+        "lane_change_time_s": result.lane_change_time_s,
+        "robustness": (
+            {
+                "aggressiveness": aggressiveness,
+                "targets": asdict(targets),
+                **asdict(robustness),
+            }
+            if robustness is not None
+            else None
+        ),
         "gap_warning": any(
             p["min_gap_m"] is not None and p["min_gap_m"] < warnings.gap_warning_m
             for p in pairs
@@ -55,5 +69,5 @@ def summarize(record: ScenarioRecord, warnings: Warnings) -> dict:
             "merge_start_time_s": record.merge_start_time_s,
             "merge_completion_time_s": record.merge_completion_time_s,
         },
-        "summary_version": "web-longitudinal-v1",
+        "summary_version": "web-longitudinal-v2",
     }

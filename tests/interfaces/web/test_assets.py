@@ -26,8 +26,8 @@ def run_node(body: str) -> None:
 
 def test_replay_helpers_select_samples_and_preserve_null_semantics():
     run_node(
-        """
-const {frameIndex, quantity, validateReplay} = app;
+        r"""
+const {frameIndex, quantity, robustnessText, validateReplay} = app;
 assert.equal(frameIndex(0, 30, 301), 0);
 assert.equal(frameIndex(2, 30, 301), 60);
 assert.equal(frameIndex(100, 30, 301), 300);
@@ -42,6 +42,13 @@ const data = {
 };
 const replay = validateReplay(data);
 assert.equal(replay.hz, 30);
+assert.match(robustnessText(replay.metrics), /Robustness score: not scored/);
+data.metrics.lane_change_time_s = 2.25;
+data.metrics.robustness = {aggressiveness: 5, score_s: 0, unavailable_reasons: []};
+assert.match(robustnessText(validateReplay(data).metrics), /2\.250 s.*0\.000 s/);
+data.metrics.robustness.score_s = null;
+data.metrics.robustness.unavailable_reasons = ['no_valid_cutin_ttc'];
+assert.match(robustnessText(validateReplay(data).metrics), /n\/a.*no valid cutin ttc/);
 assert.deepEqual(replay.log.entries[0].snapshot.vehicles.map(v => v.role),
   ['ego', 'front', 'cut_in']);
 data.record.frames[0].tick = 1;

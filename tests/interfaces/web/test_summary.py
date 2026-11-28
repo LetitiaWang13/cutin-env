@@ -40,6 +40,23 @@ def test_ego_collision_terminates_with_flags_and_warnings(record):
     assert summary["collision_roles"] == ["ego", "cut_in"]
 
 
+def test_summary_scores_observed_lct_and_cutin_ttc(record, make_vehicle):
+    rec = record()
+    rec.merge_start_time_s = 0.0
+    rec.merge_completion_time_s = 2 / rec.simulation.physics_hz
+    rec.frames[-1].cutin = make_vehicle(67, speed=15)
+    summary = summarize(rec, WARNINGS)
+    assert summary["pairs"][1]["min_ttc_s"] == pytest.approx(1.0)
+    assert summary["lane_change_time_s"] == pytest.approx(2 / 30)
+    robustness = summary["robustness"]
+    assert robustness["aggressiveness"] == 5
+    assert robustness["targets"] == {"ttc_upper_s": 2.0, "lct_upper_s": 2.8}
+    assert robustness["ttc_margin_s"] == pytest.approx(-1.0)
+    assert robustness["lct_margin_s"] == pytest.approx(2 / 30 - 2.8)
+    assert robustness["score_s"] == pytest.approx(-1.0)
+    assert not robustness["unavailable_reasons"]
+
+
 def test_non_ego_collision_is_reported_as_non_target(record):
     rec = record(collide=True)
     rec.frames[-1].ego.collided = False
