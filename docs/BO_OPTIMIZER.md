@@ -139,8 +139,9 @@ This demonstrates mapping only, not geometry or warmup-reachability validation.
 The generator must then execute the existing adapter and evaluator, extract the
 agreed robustness scalar, and call `optimizer.update(parameters, rho)`.
 The [Python generator workflow](../README.md#run-bayesian-optimization) uses the
-existing TTC/LCT robustness score as feedback and returns scored records ordered
-by that score.
+existing TTC/LCT robustness score as feedback. Its search report retains every
+attempt and provides views for scored runs, unscored runs, collisions, and
+collision-free near-miss candidates.
 
 If the objective changes from falsification to matching an aggressiveness target,
 define an appropriate scalar matching loss outside this optimizer. Minimizing

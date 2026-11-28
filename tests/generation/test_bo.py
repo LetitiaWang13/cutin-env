@@ -9,10 +9,11 @@ from unittest.mock import patch
 import numpy as np
 
 from cutin.config import EvaluationConfig, GenerationConfig, InterfaceConfig, UserConfig
+from cutin.core.record import Frame, ScenarioRecord, VehicleState
 from cutin.evaluation.evaluator import Evaluator
 from cutin.generation.optim.translators.aggressiveness import AggressivenessTranslator
 from cutin.interfaces.web.inputs import default_scenario, default_simulation
-from cutin.run import run
+from cutin.run import run, run_search
 
 try:
     from cutin.generation.optim.optimizers.bo.optimizer import (
@@ -214,6 +215,80 @@ class BOOptimizerTests(unittest.TestCase):
             self.assertEqual(scenario.ego, base.ego)
             self.assertEqual(scenario.front, base.front)
         self.assertEqual(base.cutin.x_m, 90)
+
+    def test_search_reports_early_and_late_collisions_and_ranks_near_misses(self):
+        simulation = default_simulation()
+        config = UserConfig(
+            GenerationConfig(base_scenario=default_scenario(), max_attempts=5),
+            simulation,
+            EvaluationConfig(),
+            InterfaceConfig(),
+        )
+        optimizer = self.make_optimizer(n_initial=10)
+        outcomes = iter(
+            [
+                (5, 20, True, False),
+                (10, 20, False, True),
+                (5, 20, False, True),
+                (2, 23, False, False),
+                (5, 20, True, True),
+            ]
+        )
+
+        def simulate(scenario):
+            gap, speed, collision, completed = next(outcomes)
+            ego = VehicleState(50, 4, 0, 25, 5, 2, False, None, None)
+            front = replace(ego, x_m=170)
+            cutin = replace(ego, x_m=55 + gap, speed_mps=speed)
+            initial = Frame(0, ego, front, cutin, "merge")
+            frames = [initial, replace(initial, tick=1)]
+            if collision:
+                frames.append(
+                    Frame(
+                        2,
+                        replace(ego, collided=True),
+                        front,
+                        replace(cutin, x_m=54, collided=True),
+                        "merge",
+                    )
+                )
+            return ScenarioRecord(
+                scenario,
+                simulation,
+                "test",
+                "test",
+                frames,
+                "collision" if collision else "horizon",
+                0.0,
+                0.0,
+                1 / simulation.physics_hz if completed else None,
+            )
+
+        with (
+            patch(
+                "cutin.generation.optim.optimizers.bo.optimizer.BOOptimizer",
+                return_value=optimizer,
+            ),
+            patch(
+                "cutin.simulation.adapters.highway_env.adapter.HighwayEnvAdapter.run",
+                side_effect=simulate,
+            ),
+        ):
+            report = run_search(config)
+
+        self.assertEqual(
+            [attempt.number for attempt in report.attempts], [1, 2, 3, 4, 5]
+        )
+        self.assertEqual([attempt.number for attempt in report.collisions], [1, 5])
+        self.assertEqual([attempt.number for attempt in report.unscored], [1, 4])
+        early = report.collisions[0]
+        self.assertEqual(
+            early.evaluation.robustness.unavailable_reasons, ("merge_not_completed",)
+        )
+        self.assertEqual(early.evaluation.pairs[1].min_ttc_s, 1.0)
+        self.assertEqual([attempt.number for attempt in report.scored], [3, 5, 2])
+        np.testing.assert_array_equal(optimizer.Y[:, 0], [0.0, -1.0, -1.0])
+        self.assertEqual([a.number for a in report.near_miss_candidates], [4, 3, 2])
 
     def test_invalid_parameter_shapes_rejected(self):
         optimizer = self.make_optimizer()

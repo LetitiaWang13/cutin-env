@@ -73,10 +73,10 @@ from dataclasses import replace
 
 from cutin.config import EvaluationConfig, GenerationConfig, InterfaceConfig, UserConfig
 from cutin.interfaces.web.inputs import default_scenario, default_simulation
-from cutin.run import run
+from cutin.run import run_search
 
 base = replace(default_scenario(), duration_s=14)
-records = run(UserConfig(
+report = run_search(UserConfig(
     generation=GenerationConfig(
         base_scenario=base,
         bounds=((2, 2.5), (11, 20), (21, 24.5), (28, 40)),
@@ -87,19 +87,39 @@ records = run(UserConfig(
     evaluation=EvaluationConfig(),
     interface=InterfaceConfig(),
 ))
+
+print(f"Scored: {len(report.scored)}/{len(report.attempts)}")
+print(f"Collisions: {len(report.collisions)}, unscored: {len(report.unscored)}")
+for attempt in report.collisions:
+    print(attempt.number, attempt.evaluation.collision_roles,
+          attempt.ag_score_s, attempt.evaluation.robustness.unavailable_reasons)
+for attempt in report.near_miss_candidates[:3]:
+    cutin = attempt.evaluation.pairs[1]
+    print(attempt.number, cutin.min_ttc_s, cutin.min_gap_m)
 ```
 
 The generator makes up to `max_attempts` proposals (default 100) and switches
 from random sampling to GP/EI after `n_initial` scored runs (default 30). BO
 minimizes the evaluator's existing `score_s`. Explicit `EvaluationConfig`
-targets take precedence over the selected aggressiveness level. Runs without
-a finite score consume an attempt and are omitted from GP observations and the
-returned list. Scored records are returned in ascending score order, with an
-empty list if no attempt yielded a score. A broad search may exhaust its attempt
-budget before collecting enough scores for GP/EI. The example narrows the search
-to practice the feedback loop on the bundled scenario. Use a base scene that
-accommodates the requested bounds. See the [BO component guide](docs/BO_OPTIMIZER.md)
-for the parameter order and experimental defaults.
+targets take precedence over the selected aggressiveness level. Every attempt
+keeps its simulation record and evaluation in `report.attempts`. Only attempts
+with a finite score update BO. `report.collisions` includes collisions with or
+without a score, and `report.unscored` includes all attempts without a finite
+score. These views can overlap.
+
+`report.near_miss_candidates` ranks collision-free attempts with a valid
+ego–cut-in TTC by lowest TTC, using the minimum gap to break ties. This view
+also includes attempts with a valid TTC but missing LCT. If your experiment
+requires meeting both aggressiveness limits, filter to candidates with
+`attempt.ag_score_s is not None and attempt.ag_score_s < 0`.
+`report.scored` is ordered by lowest Ag score. The original `run(config)` API
+returns just those scored simulation records in the same order.
+
+A broad search may exhaust its attempt budget before collecting enough scores
+for GP/EI. The example narrows the search to exercise the feedback loop on the
+bundled scenario. Use a base scene that accommodates the requested bounds. See
+the [BO component guide](docs/BO_OPTIMIZER.md) for the parameter order and
+experimental defaults.
 
 ## Run a concrete scenario
 
