@@ -1,4 +1,4 @@
-"""Minimal user workflow; component implementations and output handling are pending."""
+"""Python entry point for optimization-based scenario generation."""
 
 from cutin.config import UserConfig
 from cutin.core.record import ScenarioRecord
@@ -6,10 +6,6 @@ from cutin.generation.optim.optim_generator import OptimGenerator
 
 
 def run(config: UserConfig) -> list[ScenarioRecord]:
-    """Generate records; saving/playback will be connected at this outer boundary.
-
-    Only the optimization-based generator is represented for now. Loading config
-    files and selecting other generator types are not implemented.
-    """
+    """Return generated records ordered by observed TTC/LCT robustness."""
     generator = OptimGenerator(config)
     return generator.run()

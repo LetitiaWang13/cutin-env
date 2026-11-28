@@ -1,11 +1,18 @@
-"""Optimizer-only tests: real GP/EI numerics, no simulation or safety claims."""
+"""GP/EI numerics and feedback from the scenario evaluator."""
 
 import unittest
 import warnings
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
+
+from cutin.config import EvaluationConfig, GenerationConfig, InterfaceConfig, UserConfig
+from cutin.evaluation.evaluator import Evaluator
+from cutin.generation.optim.translators.aggressiveness import AggressivenessTranslator
+from cutin.interfaces.web.inputs import default_scenario, default_simulation
+from cutin.run import run
 
 try:
     from cutin.generation.optim.optimizers.bo.optimizer import (
@@ -158,6 +165,55 @@ class BOOptimizerTests(unittest.TestCase):
         self.assertEqual(len(optimizer.Y), 0)
         optimizer.update(point, np.float64(-0.2))
         self.assertEqual(optimizer.Y[0, 0], -0.2)
+
+    def test_discard_excludes_pending_point_without_training_on_it(self):
+        optimizer = self.make_optimizer()
+        point = optimizer.suggest()
+        optimizer.discard()
+        self.assertEqual(optimizer.Y.shape, (0, 1))
+        unit_point = (point - optimizer.bounds[:, 0]) / np.diff(optimizer.bounds)[:, 0]
+        self.assertFalse(optimizer._is_novel(unit_point[None, :])[0])
+        optimizer.update(optimizer.suggest(), 0.0)
+        self.assertEqual(optimizer.Y[0, 0], 0.0)
+
+    def test_generation_feeds_observed_aggressiveness_scores_to_bo(self):
+        base = replace(default_scenario(), duration_s=14)
+        bounds = ((2, 2.5), (11, 20), (21, 24.5), (28, 40))
+        generation = GenerationConfig(
+            base_scenario=base, max_attempts=16, n_initial=2, bounds=bounds
+        )
+        config = UserConfig(
+            generation, default_simulation(), EvaluationConfig(), InterfaceConfig()
+        )
+        optimizer = self.make_optimizer(n_initial=generation.n_initial, bounds=bounds)
+        with patch(
+            "cutin.generation.optim.optimizers.bo.optimizer.BOOptimizer",
+            return_value=optimizer,
+        ) as create_optimizer:
+            records = run(config)
+
+        create_optimizer.assert_called_once_with(bounds=bounds, n_initial=2, seed=17)
+        self.assertIsNotNone(optimizer._gp)
+        self.assertLess(len(records), generation.max_attempts)
+        targets = AggressivenessTranslator().translate(generation.aggressiveness)
+        evaluator = Evaluator(EvaluationConfig(robustness_targets=targets))
+        scores = [evaluator.evaluate(record).robustness.score_s for record in records]
+        np.testing.assert_array_equal(scores, np.sort(optimizer.Y[:, 0]))
+        order = np.argsort(optimizer.Y[:, 0], kind="stable")
+        for record, row in zip(records, optimizer.X[order], strict=True):
+            scenario = record.scenario
+            np.testing.assert_allclose(
+                row,
+                [
+                    scenario.cutin_controller.lane_change_duration_s,
+                    scenario.cutin_controller.target_gap_m,
+                    scenario.cutin.speed_mps,
+                    scenario.cutin.x_m - base.ego.x_m,
+                ],
+            )
+            self.assertEqual(scenario.ego, base.ego)
+            self.assertEqual(scenario.front, base.front)
+        self.assertEqual(base.cutin.x_m, 90)
 
     def test_invalid_parameter_shapes_rejected(self):
         optimizer = self.make_optimizer()

@@ -50,6 +50,7 @@ class BOOptimizer(Optimizer):
 
     Only one outstanding suggestion is allowed. There is no simulation loop,
     automatic retry, feasibility oracle, persistence, or stopping budget here.
+    Discard an unscorable proposal to continue without training on it.
     The GP is refitted lazily on the next BO suggestion after new feedback.
     """
 
@@ -98,6 +99,7 @@ class BOOptimizer(Optimizer):
         self._rng = np.random.default_rng(seed)
         self._X = np.empty((0, 4), dtype=float)
         self._Y = np.empty((0, 1), dtype=float)
+        self._discarded: list[NDArray[np.float64]] = []
         self._pending: NDArray[np.float64] | None = None
         self._gp: GaussianProcessRegressor | None = None
         self._model_dirty = True
@@ -118,9 +120,9 @@ class BOOptimizer(Optimizer):
         return self._Y.copy()
 
     def suggest(self) -> NDArray[np.float64]:
-        """Return one (4,) physical vector; call update before suggesting again."""
+        """Return one (4,) physical vector; update or discard it before suggesting."""
         if self._pending is not None:
-            raise RuntimeError("call update for the outstanding suggestion first")
+            raise RuntimeError("update or discard the outstanding suggestion first")
 
         if len(self._X) < self._n_initial:
             for _ in range(1000):
@@ -164,6 +166,13 @@ class BOOptimizer(Optimizer):
         self._model_dirty = True
         self._pending = None
 
+    def discard(self) -> None:
+        """Retire the pending candidate without adding a training observation."""
+        if self._pending is None:
+            raise RuntimeError("discard requires an outstanding suggestion")
+        self._discarded.append(self._pending)
+        self._pending = None
+
     def _fit_gp(self) -> None:
         """Fit an ARD RBF surrogate; GP fitting does not execute a scenario."""
         kernel = (
@@ -202,14 +211,15 @@ class BOOptimizer(Optimizer):
         return np.maximum(ei, 0.0)
 
     def _is_novel(self, unit_points: NDArray) -> NDArray[np.bool_]:
-        if len(self._X) == 0:
+        proposed = np.vstack((self._X, self._discarded)) if self._discarded else self._X
+        if len(proposed) == 0:
             return np.ones(len(unit_points), dtype=bool)
         # Round-trip through physical units before checking for duplicate vectors.
         resolved = self._lower + self._span * unit_points
         unit_points = (resolved - self._lower) / self._span
-        observed = (self._X - self._lower) / self._span
+        previously_proposed = (proposed - self._lower) / self._span
         distances = np.linalg.norm(
-            unit_points[:, None, :] - observed[None, :, :], axis=2
+            unit_points[:, None, :] - previously_proposed[None, :, :], axis=2
         )
         return np.all(distances > 1e-8, axis=1)
 

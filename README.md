@@ -10,12 +10,11 @@ shared-interface decisions, and the next integration milestones.
 
 - `src/cutin/`: concrete scenario/record models, native IDM, four-phase cut-in,
   the headless highway-env adapter, and basic trajectory evaluation are implemented.
-  The evaluator can score runs against supplied TTC and LCT targets. The Bayesian
-  optimizer can propose candidates and accept scalar feedback. The CLI serves
-  the local Web page with `cutin web`.
+  The Python generator uses observed TTC/LCT robustness as the Bayesian
+  optimization objective. The CLI serves the local Web page with `cutin web`.
 - `tests/simulation/adapters/highway_env/`: real controller and adapter integration
   tests, including complete motion records and JSON export.
-- `tests/test_skeleton.py`: public import and unimplemented-workflow smoke checks.
+- `tests/test_skeleton.py`: public import and generation configuration checks.
 
 Controller/execution settings and concrete scenario/record schemas are defined.
 Generation exposes an aggressiveness level, and evaluation accepts optional
@@ -58,16 +57,49 @@ src/cutin/
                                       run folders, and assets (app.js, style.css)
 ```
 
-`highway_env` uses an underscore so it is a valid Python package name. The intended
-flow is `run.run(UserConfig) -> OptimGenerator.run()`. The generator will assemble
+`highway_env` uses an underscore so it is a valid Python package name. The Python
+flow is `run.run(UserConfig) -> OptimGenerator.run()`. The generator assembles
 its translators, optimizer, simulator, and evaluator. Its optimization loop and
 the adapter's physics loop have separate owners. Saving and playback belong at
 the outer user-workflow boundary.
 
-Direct simulation is available through the adapter as shown below. The complete
-generation workflow, including integration with the optimizer and selection of
-the final result, is pending. See [the BO component guide](docs/BO_OPTIMIZER.md)
-for dependencies and usage.
+## Run Bayesian optimization
+
+Install the optional dependencies with `uv sync --locked --extra bo`. Use the
+existing Python entry point to search from a concrete base scenario.
+
+```python
+from dataclasses import replace
+
+from cutin.config import EvaluationConfig, GenerationConfig, InterfaceConfig, UserConfig
+from cutin.interfaces.web.inputs import default_scenario, default_simulation
+from cutin.run import run
+
+base = replace(default_scenario(), duration_s=14)
+records = run(UserConfig(
+    generation=GenerationConfig(
+        base_scenario=base,
+        bounds=((2, 2.5), (11, 20), (21, 24.5), (28, 40)),
+        n_initial=2,
+        max_attempts=16,
+    ),
+    simulation=default_simulation(),
+    evaluation=EvaluationConfig(),
+    interface=InterfaceConfig(),
+))
+```
+
+The generator makes up to `max_attempts` proposals (default 100) and switches
+from random sampling to GP/EI after `n_initial` scored runs (default 30). BO
+minimizes the evaluator's existing `score_s`. Explicit `EvaluationConfig`
+targets take precedence over the selected aggressiveness level. Runs without
+a finite score consume an attempt and are omitted from GP observations and the
+returned list. Scored records are returned in ascending score order, with an
+empty list if no attempt yielded a score. A broad search may exhaust its attempt
+budget before collecting enough scores for GP/EI. The example narrows the search
+to practice the feedback loop on the bundled scenario. Use a base scene that
+accommodates the requested bounds. See the [BO component guide](docs/BO_OPTIMIZER.md)
+for the parameter order and experimental defaults.
 
 ## Run a concrete scenario
 

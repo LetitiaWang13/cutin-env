@@ -1,4 +1,4 @@
-"""Public import boundaries and the still-unimplemented generation workflow."""
+"""Public import boundaries and required generation configuration."""
 
 import subprocess
 import sys
@@ -32,12 +32,12 @@ def test_public_framework_imports_have_no_mvp_or_backend_dependency(tmp_path: Pa
     )
 
 
-def test_workflow_does_not_pretend_to_generate_results():
+def test_workflow_requires_a_base_scenario():
     config = UserConfig(
         GenerationConfig(),
         SimulationConfig("highway-env", 30, 10),
         EvaluationConfig(),
         InterfaceConfig(),
     )
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(ValueError, match="base_scenario"):
         run(config)

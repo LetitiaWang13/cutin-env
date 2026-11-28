@@ -1,14 +1,25 @@
 """Controller/execution settings and the remaining user-facing config sections."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from math import isfinite
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from cutin.core.scenario import ScenarioConfig
 
 
 @dataclass
 class GenerationConfig:
-    """Generator choice, fixed conditions, aggressiveness, and optimizer settings."""
+    """Fixed scenario, aggressiveness, and settings for bounded BO search."""
 
     aggressiveness: int = 5
+    base_scenario: ScenarioConfig | None = None
+    max_attempts: int = 100
+    n_initial: int = 30
+    optimizer_seed: int | None = 17
+    bounds: tuple[tuple[float, float], ...] | None = None
 
 
 @dataclass

@@ -60,10 +60,9 @@ TTC/LCT pairs, booleans, `None`, NaN, and infinity are rejected. No arbitrary
 penalty or replacement score is invented. Invalid feedback leaves the pending
 point and all prior observations intact so the integration error can be corrected.
 
-Only one suggestion can be outstanding. There is no batch/asynchronous proposal,
-observation preload, discard/retry API, or resumable checkpoint in this version.
-An unscorable run requires an explicit generator/evaluator policy before the
-experiment can continue; do not classify it as safe or fabricate GP feedback.
+Only one suggestion can be outstanding. The caller may use `discard()` to retire
+an unscorable proposal without adding it to GP observations. There is no batch
+proposal, observation preload, or resumable checkpoint.
 
 ## What each code block does
 
@@ -139,9 +138,9 @@ def candidate_to_scenario(base, parameters):
 This demonstrates mapping only, not geometry or warmup-reachability validation.
 The generator must then execute the existing adapter and evaluator, extract the
 agreed robustness scalar, and call `optimizer.update(parameters, rho)`.
-Retain the scenario, record, evaluation status, and score together outside the
-optimizer for filtering and replay. The current evaluator/generator placeholders
-must still be implemented for a real end-to-end experiment.
+The [Python generator workflow](../README.md#run-bayesian-optimization) uses the
+existing TTC/LCT robustness score as feedback and returns scored records ordered
+by that score.
 
 If the objective changes from falsification to matching an aggressiveness target,
 define an appropriate scalar matching loss outside this optimizer. Minimizing
