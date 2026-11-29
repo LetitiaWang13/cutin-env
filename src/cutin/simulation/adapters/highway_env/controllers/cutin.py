@@ -113,13 +113,11 @@ class CutInController:
             if self.phase == CutInPhase.WARMUP and time_s >= self.config.warmup_s:
                 self.phase = CutInPhase.PREPARE
                 self.prepare_start_time_s = time_s
-            if (
-                self.phase == CutInPhase.PREPARE
-                and self.relative_gap_m
-                <= self.config.target_gap_m + self.config.trigger_tolerance_m
-            ):
-                self.phase = CutInPhase.MERGE
-                self.merge_start_time_s = time_s
+            if self.phase == CutInPhase.PREPARE:
+                max_gap_m = self.config.target_gap_m + self.config.trigger_tolerance_m
+                if 0 < self.relative_gap_m <= max_gap_m:
+                    self.phase = CutInPhase.MERGE
+                    self.merge_start_time_s = time_s
 
         if self.phase == CutInPhase.MERGE:
             lane = self.vehicle.road.network.get_lane(self.target_lane_index)

@@ -52,8 +52,8 @@ Both approaches implement the same GP / standard EI / acquisition-search roles.
 These are the user's provisional intervals, not calibrated safety thresholds.
 They constrain individual dimensions, not joint feasibility or merge reachability.
 On each control tick after warmup, the controller starts merging when the gap
-is at or below `target_gap_m + trigger_tolerance_m`. In preparation, it holds
-the initial speed.
+from the ego front bumper to the cut-in rear bumper is positive and at or below
+`target_gap_m + trigger_tolerance_m`. In preparation, it holds the initial speed.
 
 Pass the unmodified proposed vector and ONE finite observed scalar to `update`.
 Extract that scalar from the evaluator's result outside this class. Dictionaries,

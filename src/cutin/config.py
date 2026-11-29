@@ -62,12 +62,12 @@ class IDMConfig:
 class CutInConfig:
     """Constant-speed preparation and a timed lateral reference on a straight road.
 
-    target_gap_m is the upper threshold for the gap from ego's front bumper to
-    the cut-in rear bumper. Initial position/speed belong to the vehicle.
+    target_gap_m is the upper threshold for the positive gap from ego's front
+    bumper to the cut-in rear bumper. Initial position/speed belong to the vehicle.
     Actual completion is observed, not guaranteed by lane_change_duration_s.
     """
 
-    # Upper threshold for starting the merge after warmup; positive is ahead of ego.
+    # Upper threshold for the positive bumper gap at merge initiation.
     target_gap_m: float
     # Planned lateral-reference duration in seconds, not the measured actual LCT.
     lane_change_duration_s: float

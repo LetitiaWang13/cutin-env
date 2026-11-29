@@ -242,10 +242,10 @@ lane speed limits, so road settings must agree with the requested cruise speeds.
 same straight, parallel-lane road:
 
 - WARMUP: keep the source lane and track the initial speed for 2 seconds by default.
-- PREPARE: on each control tick after warmup, start the merge when the actual
-  longitudinal bumper gap is at or below `target_gap_m + trigger_tolerance_m`.
-  This includes the first control tick after warmup. If the gap stays above
-  the threshold, maintain the initial speed and remain in PREPARE.
+- PREPARE: on each control tick after warmup, start the merge when the cut-in rear
+  bumper is ahead of the ego front bumper and the gap is at or below
+  `target_gap_m + trigger_tolerance_m`. This includes the first control tick after
+  warmup. Until both conditions hold, maintain the initial speed in PREPARE.
 - MERGE: track a quintic lateral reference while keeping the initial speed target.
 - FOLLOW: after the reference ends and the actual lateral position/heading meet
   completion tolerances, delegate to native IDM on the destination lane, using

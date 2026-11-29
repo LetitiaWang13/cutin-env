@@ -103,6 +103,20 @@ def test_gap_below_threshold_starts_merge_at_next_control_tick(road):
     assert abs(cut_in.relative_gap_m - 25) > cut_in.config.trigger_tolerance_m
 
 
+@pytest.mark.parametrize("cut_in_x", [45, 53, 55])
+def test_merge_waits_for_positive_bumper_clearance_ahead_of_ego(road, cut_in_x):
+    _, _, cut_in = make_traffic(road, cut_in_x=cut_in_x)
+    cut_in.act(2)
+    assert cut_in.prepare_start_time_s == 2
+    assert cut_in.phase == CutInPhase.PREPARE
+    assert cut_in.merge_start_time_s is None
+
+    cut_in.vehicle.position[0] = 55.01
+    cut_in.act(2.1)
+    assert cut_in.phase == CutInPhase.MERGE
+    assert cut_in.merge_start_time_s == 2.1
+
+
 def test_gap_below_threshold_only_during_warmup_does_not_start_merge(road):
     _, _, cut_in = make_traffic(road)
     cut_in.act(0)
