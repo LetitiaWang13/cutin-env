@@ -190,10 +190,12 @@ result = Evaluator(EvaluationConfig()).evaluate(record)
 `result.pairs` gives minimum longitudinal bumper gap and minimum TTC for ego–front
 and ego–cut-in over the recorded episode, along with the ticks at which they
 occurred. TTC is available when the vehicles' lateral bounds overlap and they
-have a positive longitudinal gap and closing speed. `result.lane_change_time_s`
-is the elapsed time between observed merge start and completion. Unavailable
-values are `None`. Collision flags, first collision ticks, and the roles flagged
-at the first collision come from the recorded vehicle states.
+have a positive longitudinal gap and closing speed. LCT (`result.lane_change_time_s`)
+is the elapsed time from simulation start to observed merge onset. The separate
+`result.lane_change_duration_s` measures onset to completion. A merge that starts
+but never completes still has an LCT. Unavailable values are `None`. Collision flags,
+first collision ticks, and the roles flagged at the first collision come from
+the recorded vehicle states.
 
 Each pair's `ttc_unavailable_counts` shows how many recorded frames were excluded
 from TTC, grouped by the first applicable reason: `no_lateral_overlap`,
@@ -204,13 +206,21 @@ provenance** and in `metrics.json`.
 The evaluator supports five experimental aggressiveness levels. The default is
 **5**. To meet a level, both measured values must be strictly below its limits.
 
-| Aggressiveness | Minimum ego–cut-in TTC upper limit (s) | Observed LCT upper limit (s) |
+| Aggressiveness | Minimum ego–cut-in TTC upper limit (s) | Merge-onset LCT upper limit (s) |
 | --- | ---: | ---: |
-| 1 | 11.2 | 4.2 |
-| 2 | 8.0 | 3.7 |
-| 3 | 4.9 | 3.4 |
-| 4 | 3.0 | 3.1 |
-| 5 | 2.0 | 2.8 |
+| 1 | 11.2 | 5.2 |
+| 2 | 8.0 | 4.1 |
+| 3 | 4.9 | 3.8 |
+| 4 | 3.0 | 3.4 |
+| 5 | 2.0 | 2.2 |
+
+The onset limits were fitted with a two-second warmup on 600 simulations, using
+the 270 completed, collision-free merges with valid TTC. The TTC limits were
+held fixed. The fit used 0.1-second onset increments to target approximate pass
+rates of 65%, 50%, 35%, 20%, and 10% among eligible runs. A separate 400-simulation
+batch had 197 eligible records, of which 128, 105, 79, 52, and 25 met levels 1
+through 5 respectively. Compare onset scores under comparable warmup settings
+because LCT includes warmup.
 
 Edit the translator to tune the profiles. For a one-off experiment, pass a
 `RobustnessTargets` instance with your chosen limits directly to `EvaluationConfig`.
@@ -225,7 +235,8 @@ result = Evaluator(EvaluationConfig(robustness_targets=targets)).evaluate(record
 ```
 
 `result.robustness` contains the two measured-minus-target margins and `score_s`,
-their maximum. The TTC margin uses the ego–cut-in pair. A negative score meets
+their maximum. The TTC margin uses the ego–cut-in pair, and the LCT margin uses
+the observed merge start time. A negative score meets
 both strict upper limits, zero marks their boundary, and a positive score means
 at least one limit was exceeded. If either measurement is unavailable, the score
 is `None` and the result includes the reason and any available margin. Collision
@@ -252,7 +263,7 @@ same straight, parallel-lane road:
   the separately configured `follow` settings. The vehicle is never replaced.
 
 The controller exposes phase and preparation/merge start/completion times for the
-record model. Reference duration is not a guarantee of actual LCT.
+record model. The observed merge duration can differ from the reference duration.
 Collided vehicles do not transition to a successful completion.
 
 All cut-in state transitions live in `update_phase()`. `act()` calls it with
@@ -277,10 +288,12 @@ uv run --locked cutin web --port 8000 --runs-directory runs
 Open http://127.0.0.1:8000. The page runs the default scenario on load and shows it
 under "Demo Run" (kept in memory, never saved). "Run and save" writes a run folder
 `runs/<date-time>-<name>/` holding `record.json` (the full `ScenarioRecord`) and
-`metrics.json` (the evaluation summary, including observed LCT and robustness).
-Web runs use the default aggressiveness level and save its thresholds, margins,
-and any reason the score is unavailable. Older runs without scoring data display
-"not scored". The page lists only runs from the current browser session.
+`metrics.json` (the evaluation summary, including merge-onset LCT, observed merge
+duration, and robustness). Web runs use the default aggressiveness level and
+save its thresholds, margins, and any reason the score is unavailable. Saved runs
+with older duration-based scores replay with those scores marked as legacy.
+Older runs without scoring data display "not scored". The page lists only runs
+from the current browser session.
 
 The archived MVP notes remain in `docs/mvp/` ([README](docs/mvp/README.md),
 [design](docs/mvp/DESIGN.md), [handover](docs/mvp/HANDOVER.md),

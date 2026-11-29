@@ -93,7 +93,8 @@ with TemporaryDirectory() as directory:
             score = metrics["robustness"]["score_s"]
             assert score is not None
             expect(page.locator("#robustness")).to_have_text(
-                f"Observed LCT: {metrics['lane_change_time_s']:.3f} s · "
+                f"LCT (merge start): {metrics['lane_change_time_s']:.3f} s · "
+                f"Merge duration: {metrics['lane_change_duration_s']:.3f} s · "
                 f"Robustness score (Ag 5): {score:.3f} s"
             )
             page.get_by_role("button", name="Unsafe regression").click()
@@ -108,7 +109,8 @@ with TemporaryDirectory() as directory:
             expect(page.locator("#status")).to_contain_text("Loaded")
             assert "ego collision: true" in page.locator("#assessment").inner_text()
             expect(page.locator("#robustness")).to_contain_text(
-                "Robustness score (Ag 5): n/a"
+                "LCT (merge start): 0.400 s · Merge duration: n/a · "
+                "Robustness score (Ag 5): -1.800 s"
             )
             # The collision ends the run, so the last recorded tick is the seek max.
             last_tick = page.locator("#seek").get_attribute("max")
@@ -149,11 +151,20 @@ with TemporaryDirectory() as directory:
             assert page.locator("#saved option").count() == 3
             page.locator("#saved").select_option(label="Input 1")
             expect(page.locator("#status")).to_contain_text("-Input 1.")
-            del metrics["robustness"], metrics["lane_change_time_s"]
+            metrics["summary_version"] = "web-longitudinal-v2"
+            metrics["lane_change_time_s"] = metrics.pop("lane_change_duration_s")
+            legacy_lct_margin = metrics["lane_change_time_s"] - 2.8
+            metrics["robustness"]["targets"]["lct_upper_s"] = 2.8
+            metrics["robustness"]["lct_margin_s"] = legacy_lct_margin
+            metrics["robustness"]["score_s"] = max(
+                metrics["robustness"]["ttc_margin_s"], legacy_lct_margin
+            )
             (folder / "metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
             page.get_by_role("button", name="Load saved run").click()
             expect(page.locator("#robustness")).to_contain_text(
-                "Robustness score: not scored"
+                f"LCT (merge start): {metrics['cut_in']['merge_start_time_s']:.3f} s · "
+                f"Merge duration: {metrics['lane_change_time_s']:.3f} s · "
+                "Legacy duration-based robustness score (Ag 5)"
             )
             # A reload is a new session: earlier runs stay on disk but leave the list.
             page.reload()

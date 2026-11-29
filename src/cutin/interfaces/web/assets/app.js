@@ -41,13 +41,22 @@ export function initialPositionIssues(scenario, vehicle, clearance = 0.1) {
 export function quantity(value, unit) {
   return value === null ? 'n/a' : `${value.toFixed(3)} ${unit}`;
 }
-export function robustnessText({lane_change_time_s, robustness}) {
-  const lct = quantity(lane_change_time_s ?? null, 's');
-  if (!robustness) return `Observed LCT: ${lct} · Robustness score: not scored`;
+export function robustnessText(metrics) {
+  const {cut_in, lane_change_time_s, lane_change_duration_s, robustness, summary_version} = metrics;
+  const current = summary_version === 'web-longitudinal-v3';
+  const start = current ? lane_change_time_s : cut_in?.merge_start_time_s;
+  let duration = current ? lane_change_duration_s : lane_change_time_s;
+  const completion = cut_in?.merge_completion_time_s;
+  if (!current && duration === undefined && Number.isFinite(start) && Number.isFinite(completion) && completion > start) {
+    duration = completion - start;
+  }
+  const timing = `LCT (merge start): ${quantity(start ?? null, 's')} · Merge duration: ${quantity(duration ?? null, 's')}`;
+  if (!robustness) return `${timing} · Robustness score: not scored`;
   const score = quantity(robustness.score_s, 's');
   const reasons = robustness.unavailable_reasons.map(reason => reason.replaceAll('_', ' '));
   const detail = reasons.length ? ` — ${reasons.join(', ')}` : '';
-  return `Observed LCT: ${lct} · Robustness score (Ag ${robustness.aggressiveness}): ${score}${detail}`;
+  const label = current ? 'Robustness score' : 'Legacy duration-based robustness score';
+  return `${timing} · ${label} (Ag ${robustness.aggressiveness}): ${score}${detail}`;
 }
 export function validateReplay(data) {
   // Takes the saved {record, metrics}; returns the internal replay {log, metrics, hz}.

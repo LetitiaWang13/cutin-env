@@ -69,7 +69,7 @@ class CutInConfig:
 
     # Upper threshold for the positive bumper gap at merge initiation.
     target_gap_m: float
-    # Planned lateral-reference duration in seconds, not the measured actual LCT.
+    # Planned lateral-reference duration in seconds.
     lane_change_duration_s: float
     # Time from episode start before preparation can begin; keep lane/speed until then.
     warmup_s: float = 2.0
@@ -86,7 +86,7 @@ class CutInConfig:
 
 @dataclass(frozen=True)
 class RobustnessTargets:
-    """Resolved upper limits for ego–cut-in TTC and observed LCT, in seconds."""
+    """Upper limits for ego–cut-in TTC and time from episode start to merge start."""
 
     ttc_upper_s: float
     lct_upper_s: float

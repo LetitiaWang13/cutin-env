@@ -47,12 +47,14 @@ def test_summary_scores_observed_lct_and_cutin_ttc(record, make_vehicle):
     rec.frames[-1].cutin = make_vehicle(67, speed=15)
     summary = summarize(rec, WARNINGS)
     assert summary["pairs"][1]["min_ttc_s"] == pytest.approx(1.0)
-    assert summary["lane_change_time_s"] == pytest.approx(2 / 30)
+    assert summary["lane_change_time_s"] == 0.0
+    assert summary["lane_change_duration_s"] == pytest.approx(2 / 30)
+    assert summary["summary_version"] == "web-longitudinal-v3"
     robustness = summary["robustness"]
     assert robustness["aggressiveness"] == 5
-    assert robustness["targets"] == {"ttc_upper_s": 2.0, "lct_upper_s": 2.8}
+    assert robustness["targets"] == {"ttc_upper_s": 2.0, "lct_upper_s": 2.2}
     assert robustness["ttc_margin_s"] == pytest.approx(-1.0)
-    assert robustness["lct_margin_s"] == pytest.approx(2 / 30 - 2.8)
+    assert robustness["lct_margin_s"] == pytest.approx(-2.2)
     assert robustness["score_s"] == pytest.approx(-1.0)
     assert not robustness["unavailable_reasons"]
 

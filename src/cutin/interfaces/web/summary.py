@@ -45,6 +45,7 @@ def summarize(record: ScenarioRecord, warnings: Warnings) -> dict:
         "collision_roles": [LABELS[role] for role in result.collision_roles],
         "pairs": pairs,
         "lane_change_time_s": result.lane_change_time_s,
+        "lane_change_duration_s": result.lane_change_duration_s,
         "robustness": (
             {
                 "aggressiveness": aggressiveness,
@@ -69,5 +70,5 @@ def summarize(record: ScenarioRecord, warnings: Warnings) -> dict:
             "merge_start_time_s": record.merge_start_time_s,
             "merge_completion_time_s": record.merge_completion_time_s,
         },
-        "summary_version": "web-longitudinal-v2",
+        "summary_version": "web-longitudinal-v3",
     }

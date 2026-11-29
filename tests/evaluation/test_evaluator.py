@@ -7,7 +7,7 @@ import pytest
 from cutin.config import EvaluationConfig, RobustnessTargets, SimulationConfig
 from cutin.core.record import Frame, ScenarioRecord, VehicleState
 from cutin.evaluation.evaluator import Evaluator
-from cutin.evaluation.metrics import robustness
+from cutin.evaluation.metrics import lct, robustness
 from cutin.evaluation.metrics.ttc import PairMinima, TTCUnavailableCounts
 from cutin.interfaces.web.inputs import default_scenario
 
@@ -51,7 +51,8 @@ def test_evaluation_reports_pair_minima_and_first_ticks(record):
             "cutin", 10.0, 1, 2.0, 1, TTCUnavailableCounts(no_lateral_overlap=1)
         ),
     )
-    assert result.lane_change_time_s is None
+    assert result.lane_change_time_s == 1.0
+    assert result.lane_change_duration_s is None
     assert not result.collision
     assert not result.ego_collision
     assert result.collision_roles == ()
@@ -101,16 +102,18 @@ def test_ttc_counts_the_first_exclusion_reason_for_each_frame(record):
     assert not result.collision
 
 
-def test_lane_change_time_uses_observed_events(record):
+def test_lct_is_start_time_and_duration_uses_both_events(record):
     follow = replace(record.frames[-1], cutin_phase="follow")
     completed = replace(
         record,
         frames=[*record.frames[:-1], follow],
+        merge_start_time_s=0.0,
         merge_completion_time_s=2.0,
     )
 
-    assert completed.scenario.cutin_controller.lane_change_duration_s == 2.0
-    assert Evaluator(EvaluationConfig()).evaluate(completed).lane_change_time_s == 1.0
+    result = Evaluator(EvaluationConfig()).evaluate(completed)
+    assert lct.compute(completed) == result.lane_change_time_s == 0.0
+    assert result.lane_change_duration_s == 2.0
 
 
 @pytest.mark.parametrize(
@@ -141,24 +144,23 @@ def test_collision_at_tick_zero_identifies_involved_roles(record, ego_collided, 
     [(2.25, 1.5, -0.25), (2.0, 2.0, 0.0), (3.0, 0.5, 0.5)],
 )
 def test_robustness_scores_the_ego_cutin_pair(record, ttc_upper, lct_upper, score):
-    completed = replace(
+    started = replace(
         record,
         frames=[
             replace(frame, front=replace(frame.front, x_m=10))
             for frame in record.frames
         ],
-        merge_completion_time_s=2.0,
     )
     config = EvaluationConfig(RobustnessTargets(ttc_upper, lct_upper))
 
-    result = Evaluator(config).evaluate(completed)
+    result = Evaluator(config).evaluate(started)
 
     assert result.pairs[0].min_ttc_s == 1.0
     assert result.pairs[1].min_ttc_s == 2.0
     assert result.robustness == robustness.RobustnessResult(
         score, 2.0 - ttc_upper, 1.0 - lct_upper
     )
-    assert robustness.compute(completed, config) == result.robustness
+    assert robustness.compute(started, config) == result.robustness
 
 
 def test_robustness_requires_a_valid_cutin_ttc(record):
@@ -198,10 +200,9 @@ def test_collision_is_reported_when_both_score_measurements_are_unavailable(reco
     ("start", "completion", "reason"),
     [
         (None, None, "merge_not_started"),
-        (1.0, None, "merge_not_completed"),
-        (None, 2.0, "invalid_merge_timestamps"),
-        (1.0, 0.5, "invalid_merge_timestamps"),
-        (1.0, float("nan"), "invalid_merge_timestamps"),
+        (None, 2.0, "invalid_merge_start_time"),
+        (-1.0, None, "invalid_merge_start_time"),
+        (float("nan"), 2.0, "invalid_merge_start_time"),
     ],
 )
 def test_robustness_explains_missing_lct(record, start, completion, reason):
@@ -214,6 +215,18 @@ def test_robustness_explains_missing_lct(record, start, completion, reason):
 
     assert result.lane_change_time_s is None
     assert result.robustness == robustness.RobustnessResult(None, -0.5, None, (reason,))
+
+
+@pytest.mark.parametrize("completion", [None, 0.5, float("nan")])
+def test_robustness_uses_onset_even_when_duration_is_unavailable(record, completion):
+    replay = replace(record, merge_completion_time_s=completion)
+    config = EvaluationConfig(RobustnessTargets(2.5, 2.0))
+
+    result = Evaluator(config).evaluate(replay)
+
+    assert result.lane_change_time_s == 1.0
+    assert result.lane_change_duration_s is None
+    assert result.robustness == robustness.RobustnessResult(-0.5, -0.5, -1.0)
 
 
 @pytest.mark.parametrize("invalid", [0.0, -1.0, float("inf"), float("nan")])

@@ -44,7 +44,7 @@ Both approaches implement the same GP / standard EI / acquisition-search roles.
 
 | Index | Name | Unit | Draft interval | Meaning |
 |---|---|---|---|---|
-| 0 | `lane_change_duration_s` | s | [2, 5] | Planned lateral-reference duration, not actual LCT |
+| 0 | `lane_change_duration_s` | s | [2, 5] | Planned duration of the lateral reference once merging starts |
 | 1 | `target_gap_m` | m | [2, 20] | Upper bumper-gap threshold for starting the merge |
 | 2 | `initial_speed_mps` | m/s | [15, 40] | Cut-in initial speed and pre-FOLLOW speed target |
 | 3 | `initial_relative_distance_m` | m | [0, 40] | Initial center offset: x_cutin - x_ego |
@@ -140,9 +140,9 @@ This demonstrates mapping only, not geometry or warmup-reachability validation.
 The generator must then execute the existing adapter and evaluator, extract the
 agreed robustness scalar, and call `optimizer.update(parameters, rho)`.
 The [Python generator workflow](../README.md#run-bayesian-optimization) uses the
-existing TTC/LCT robustness score as feedback. Its search report retains every
-attempt and provides views for scored runs, unscored runs, collisions, and
-collision-free near-miss candidates.
+TTC and the elapsed time to merge onset (LCT) for robustness feedback. Its search
+report retains every attempt and provides views for scored runs, unscored runs,
+collisions, and collision-free near-miss candidates.
 
 If the objective changes from falsification to matching an aggressiveness target,
 define an appropriate scalar matching loss outside this optimizer. Minimizing

@@ -1,14 +1,14 @@
-"""Resolve aggressiveness levels to TTC and LCT targets."""
+"""Resolve aggressiveness levels to TTC and merge-onset targets."""
 
 from cutin.config import RobustnessTargets
 
-# Experimental profiles in increasing aggressiveness. Both are strict upper limits.
+# Experimental strict upper limits. The LCT column was fitted on merge onset.
 _PROFILES = {
-    1: RobustnessTargets(ttc_upper_s=11.2, lct_upper_s=4.2),
-    2: RobustnessTargets(ttc_upper_s=8.0, lct_upper_s=3.7),
-    3: RobustnessTargets(ttc_upper_s=4.9, lct_upper_s=3.4),
-    4: RobustnessTargets(ttc_upper_s=3.0, lct_upper_s=3.1),
-    5: RobustnessTargets(ttc_upper_s=2.0, lct_upper_s=2.8),
+    1: RobustnessTargets(ttc_upper_s=11.2, lct_upper_s=5.2),
+    2: RobustnessTargets(ttc_upper_s=8.0, lct_upper_s=4.1),
+    3: RobustnessTargets(ttc_upper_s=4.9, lct_upper_s=3.8),
+    4: RobustnessTargets(ttc_upper_s=3.0, lct_upper_s=3.4),
+    5: RobustnessTargets(ttc_upper_s=2.0, lct_upper_s=2.2),
 }
 
 

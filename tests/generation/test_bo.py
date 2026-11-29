@@ -240,7 +240,10 @@ class BOOptimizerTests(unittest.TestCase):
             ego = VehicleState(50, 4, 0, 25, 5, 2, False, None, None)
             front = replace(ego, x_m=170)
             cutin = replace(ego, x_m=55 + gap, speed_mps=speed)
-            initial = Frame(0, ego, front, cutin, "merge")
+            start = None if collision and not completed else 0.0
+            initial = Frame(
+                0, ego, front, cutin, "prepare" if start is None else "merge"
+            )
             frames = [initial, replace(initial, tick=1)]
             if collision:
                 frames.append(
@@ -249,7 +252,7 @@ class BOOptimizerTests(unittest.TestCase):
                         replace(ego, collided=True),
                         front,
                         replace(cutin, x_m=54, collided=True),
-                        "merge",
+                        initial.cutin_phase,
                     )
                 )
             return ScenarioRecord(
@@ -260,7 +263,7 @@ class BOOptimizerTests(unittest.TestCase):
                 frames,
                 "collision" if collision else "horizon",
                 0.0,
-                0.0,
+                start,
                 1 / simulation.physics_hz if completed else None,
             )
 
@@ -280,14 +283,14 @@ class BOOptimizerTests(unittest.TestCase):
             [attempt.number for attempt in report.attempts], [1, 2, 3, 4, 5]
         )
         self.assertEqual([attempt.number for attempt in report.collisions], [1, 5])
-        self.assertEqual([attempt.number for attempt in report.unscored], [1, 4])
+        self.assertEqual([attempt.number for attempt in report.unscored], [1])
         early = report.collisions[0]
         self.assertEqual(
-            early.evaluation.robustness.unavailable_reasons, ("merge_not_completed",)
+            early.evaluation.robustness.unavailable_reasons, ("merge_not_started",)
         )
         self.assertEqual(early.evaluation.pairs[1].min_ttc_s, 1.0)
-        self.assertEqual([attempt.number for attempt in report.scored], [3, 5, 2])
-        np.testing.assert_array_equal(optimizer.Y[:, 0], [0.0, -1.0, -1.0])
+        self.assertEqual([attempt.number for attempt in report.scored], [3, 4, 5, 2])
+        np.testing.assert_array_equal(optimizer.Y[:, 0], [0.0, -1.0, -1.0, -1.0])
         self.assertEqual([a.number for a in report.near_miss_candidates], [4, 3, 2])
 
     def test_invalid_parameter_shapes_rejected(self):
