@@ -242,9 +242,10 @@ lane speed limits, so road settings must agree with the requested cruise speeds.
 same straight, parallel-lane road:
 
 - WARMUP: keep the source lane and track the initial speed for 2 seconds by default.
-- PREPARE: maintain that speed until the requested longitudinal bumper gap is
-  reached or crossed between control ticks. Crossings during warmup do not latch.
-  An unreachable target stays in PREPARE until the episode ends.
+- PREPARE: on each control tick after warmup, start the merge when the actual
+  longitudinal bumper gap is at or below `target_gap_m + trigger_tolerance_m`.
+  This includes the first control tick after warmup. If the gap stays above
+  the threshold, maintain the initial speed and remain in PREPARE.
 - MERGE: track a quintic lateral reference while keeping the initial speed target.
 - FOLLOW: after the reference ends and the actual lateral position/heading meet
   completion tolerances, delegate to native IDM on the destination lane, using

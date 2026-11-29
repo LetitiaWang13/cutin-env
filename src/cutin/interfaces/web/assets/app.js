@@ -80,7 +80,7 @@ async function start() {
     ['scenario.front.speed_mps', 'Front speed (m/s)', 0, 40, 'any'],
     ['scenario.cutin.x_m', 'Cut-in x (m)', 0, null, 'any'],
     ['scenario.cutin.speed_mps', 'Cut-in speed (m/s)', 0, 40, 'any'],
-    ['scenario.cutin_controller.target_gap_m', 'Target gap at merge (m)', null, null, 'any'],
+    ['scenario.cutin_controller.target_gap_m', 'Merge gap threshold (m)', null, null, 'any'],
     ['scenario.cutin_controller.lane_change_duration_s', 'Reference duration (s)', 0.01, null, 'any'],
     ['scenario.cutin_controller.warmup_s', 'Warm-up (s)', 0, null, 'any'],
     ['simulation.physics_hz', 'Physics Hz', 1, 120, 1],
@@ -201,7 +201,7 @@ async function start() {
     $('clock').textContent = `tick ${snapshot.tick} · ${(snapshot.tick / hz).toFixed(3)} s · cut-in ${snapshot.phase}`;
   }
   function mergeText(cutIn) {
-    if (cutIn.merge_start_time_s === null) return 'never started (the gap to ego never reached the target gap)';
+    if (cutIn.merge_start_time_s === null) return 'never started';
     return `started at ${cutIn.merge_start_time_s.toFixed(1)} s`;
   }
   function show(data, id) {

@@ -45,14 +45,15 @@ Both approaches implement the same GP / standard EI / acquisition-search roles.
 | Index | Name | Unit | Draft interval | Meaning |
 |---|---|---|---|---|
 | 0 | `lane_change_duration_s` | s | [2, 5] | Planned lateral-reference duration, not actual LCT |
-| 1 | `target_gap_m` | m | [2, 20] | Merge-start bumper-gap trigger, not final merge gap |
+| 1 | `target_gap_m` | m | [2, 20] | Upper bumper-gap threshold for starting the merge |
 | 2 | `initial_speed_mps` | m/s | [15, 40] | Cut-in initial speed and pre-FOLLOW speed target |
 | 3 | `initial_relative_distance_m` | m | [0, 40] | Initial center offset: x_cutin - x_ego |
 
 These are the user's provisional intervals, not calibrated safety thresholds.
 They constrain individual dimensions, not joint feasibility or merge reachability.
-In particular, the controller waits for the gap trigger after warmup; it does not
-adjust its speed specifically to reach an arbitrary target gap.
+On each control tick after warmup, the controller starts merging when the gap
+is at or below `target_gap_m + trigger_tolerance_m`. In preparation, it holds
+the initial speed.
 
 Pass the unmodified proposed vector and ONE finite observed scalar to `update`.
 Extract that scalar from the evaluator's result outside this class. Dictionaries,
