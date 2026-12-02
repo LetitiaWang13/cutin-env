@@ -17,6 +17,8 @@ class GenerationConfig:
     aggressiveness: int = 5
     base_scenario: ScenarioConfig | None = None
     max_attempts: int = 100
+    # How many target-level scenarios to keep. Independent of max_attempts.
+    top_k: int = 5
     n_initial: int = 30
     optimizer_seed: int | None = 17
     bounds: tuple[tuple[float, float], ...] | None = None
@@ -86,7 +88,11 @@ class CutInConfig:
 
 @dataclass(frozen=True)
 class RobustnessTargets:
-    """Upper limits for ego–cut-in TTC and time from episode start to merge start."""
+    """Upper limits for ego–cut-in TTC and observed lane-change duration.
+
+    `lct_upper_s` bounds the actual LCT, completion minus merge start. It is not
+    a limit on the time from episode start until the merge begins.
+    """
 
     ttc_upper_s: float
     lct_upper_s: float

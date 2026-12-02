@@ -53,9 +53,22 @@ assert.match(legacy, /Legacy duration-based robustness score.*0\.000 s/);
 data.metrics.summary_version = 'web-longitudinal-v3';
 data.metrics.lane_change_time_s = 0;
 data.metrics.lane_change_duration_s = null;
+const onset = robustnessText(validateReplay(data).metrics);
+assert.match(onset, /LCT \(merge start\): 0\.000 s.*Merge duration: n\/a/);
+assert.match(onset, /Robustness score \(Ag 5\): 0\.000 s/);
+data.metrics.summary_version = 'web-lct-duration-v4';
+data.metrics.lane_change_time_s = 3;
+data.metrics.planned_lane_change_duration_s = 2;
+data.metrics.cut_in = {merge_start_time_s: 3, merge_completion_time_s: 6};
+data.metrics.robustness = {
+  aggressiveness: 3, measured_level: 3, score_s: -0.2, unavailable_reasons: [],
+};
 const current = robustnessText(validateReplay(data).metrics);
-assert.match(current, /LCT \(merge start\): 0\.000 s.*Merge duration: n\/a/);
-assert.match(current, /Robustness score \(Ag 5\): 0\.000 s/);
+assert.match(current, /LCT: 3\.000 s/);
+assert.match(current, /Planned reference: 2\.000 s/);
+assert.match(current, /Merge start: 3\.000 s/);
+assert.match(current, /Measured level: 3/);
+assert.match(current, /Robustness score \(Ag 3\): -0\.200 s/);
 data.metrics.robustness.score_s = null;
 data.metrics.robustness.unavailable_reasons = ['no_valid_cutin_ttc'];
 assert.match(robustnessText(validateReplay(data).metrics), /n\/a.*no valid cutin ttc/);

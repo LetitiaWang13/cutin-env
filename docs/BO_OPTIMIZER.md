@@ -137,16 +137,18 @@ def candidate_to_scenario(base, parameters):
 ```
 
 This demonstrates mapping only, not geometry or warmup-reachability validation.
-The generator must then execute the existing adapter and evaluator, extract the
-agreed robustness scalar, and call `optimizer.update(parameters, rho)`.
-The [Python generator workflow](../README.md#run-bayesian-optimization) uses the
-TTC and the elapsed time to merge onset (LCT) for robustness feedback. Its search
-report retains every attempt and provides views for scored runs, unscored runs,
-collisions, and collision-free near-miss candidates.
+The generator must then execute the existing adapter and evaluator, extract one
+finite scalar, and call `optimizer.update(parameters, matching_loss)`.
+The [Python generator workflow](../README.md#run-bayesian-optimization) feeds the
+equal-weight distance of observed TTC and actual lane-change duration to the
+requested aggressiveness level. It does not minimize the signed robustness
+score. The search report retains every attempt and provides views for scored
+runs, unscored runs, collisions, collision-free near-miss candidates, and the
+at-most-five target-level selection.
 
-If the objective changes from falsification to matching an aggressiveness target,
-define an appropriate scalar matching loss outside this optimizer. Minimizing
-safety robustness is not automatically aggressiveness matching.
+Minimizing safety robustness is not aggressiveness matching. The matching loss
+is computed outside this optimizer. Unfinished lane changes and missing TTC
+values are discarded instead of being replaced with zero.
 
 ## Limits and verification
 

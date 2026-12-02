@@ -42,21 +42,32 @@ export function quantity(value, unit) {
   return value === null ? 'n/a' : `${value.toFixed(3)} ${unit}`;
 }
 export function robustnessText(metrics) {
-  const {cut_in, lane_change_time_s, lane_change_duration_s, robustness, summary_version} = metrics;
-  const current = summary_version === 'web-longitudinal-v3';
-  const start = current ? lane_change_time_s : cut_in?.merge_start_time_s;
-  let duration = current ? lane_change_duration_s : lane_change_time_s;
-  const completion = cut_in?.merge_completion_time_s;
-  if (!current && duration === undefined && Number.isFinite(start) && Number.isFinite(completion) && completion > start) {
-    duration = completion - start;
+  const {cut_in, lane_change_time_s, lane_change_duration_s, planned_lane_change_duration_s, robustness, summary_version} = metrics;
+  const durationLct = summary_version === 'web-lct-duration-v4';
+  const onsetLct = summary_version === 'web-longitudinal-v3';
+  let timing;
+  if (durationLct) {
+    timing = `LCT: ${quantity(lane_change_time_s ?? null, 's')} · Planned reference: ${quantity(planned_lane_change_duration_s ?? null, 's')} · Merge start: ${quantity(cut_in?.merge_start_time_s ?? null, 's')}`;
+  } else if (onsetLct) {
+    timing = `LCT (merge start): ${quantity(lane_change_time_s ?? null, 's')} · Merge duration: ${quantity(lane_change_duration_s ?? null, 's')}`;
+  } else {
+    const start = cut_in?.merge_start_time_s;
+    let duration = lane_change_time_s;
+    const completion = cut_in?.merge_completion_time_s;
+    if (duration === undefined && Number.isFinite(start) && Number.isFinite(completion) && completion > start) {
+      duration = completion - start;
+    }
+    timing = `LCT (merge start): ${quantity(start ?? null, 's')} · Merge duration: ${quantity(duration ?? null, 's')}`;
   }
-  const timing = `LCT (merge start): ${quantity(start ?? null, 's')} · Merge duration: ${quantity(duration ?? null, 's')}`;
   if (!robustness) return `${timing} · Robustness score: not scored`;
   const score = quantity(robustness.score_s, 's');
-  const reasons = robustness.unavailable_reasons.map(reason => reason.replaceAll('_', ' '));
+  const reasons = (robustness.unavailable_reasons || []).map(reason => reason.replaceAll('_', ' '));
   const detail = reasons.length ? ` — ${reasons.join(', ')}` : '';
-  const label = current ? 'Robustness score' : 'Legacy duration-based robustness score';
-  return `${timing} · ${label} (Ag ${robustness.aggressiveness}): ${score}${detail}`;
+  const label = durationLct || onsetLct ? 'Robustness score' : 'Legacy duration-based robustness score';
+  const measured = durationLct
+    ? ` · Measured level: ${robustness.measured_level == null ? 'n/a' : robustness.measured_level}`
+    : '';
+  return `${timing}${measured} · ${label} (Ag ${robustness.aggressiveness}): ${score}${detail}`;
 }
 export function validateReplay(data) {
   // Takes the saved {record, metrics}; returns the internal replay {log, metrics, hz}.

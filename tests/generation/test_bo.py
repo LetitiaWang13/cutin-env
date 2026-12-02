@@ -11,7 +11,10 @@ import numpy as np
 from cutin.config import EvaluationConfig, GenerationConfig, InterfaceConfig, UserConfig
 from cutin.core.record import Frame, ScenarioRecord, VehicleState
 from cutin.evaluation.evaluator import Evaluator
-from cutin.generation.optim.translators.aggressiveness import AggressivenessTranslator
+from cutin.generation.optim.translators.aggressiveness import (
+    matching_loss,
+    measured_level,
+)
 from cutin.interfaces.web.inputs import default_scenario, default_simulation
 from cutin.run import run, run_search
 
@@ -191,18 +194,17 @@ class BOOptimizerTests(unittest.TestCase):
             "cutin.generation.optim.optimizers.bo.optimizer.BOOptimizer",
             return_value=optimizer,
         ) as create_optimizer:
-            records = run(config)
+            report = run_search(config)
 
         create_optimizer.assert_called_once_with(bounds=bounds, n_initial=2, seed=17)
         self.assertIsNotNone(optimizer._gp)
-        self.assertLess(len(records), generation.max_attempts)
-        targets = AggressivenessTranslator().translate(generation.aggressiveness)
-        evaluator = Evaluator(EvaluationConfig(robustness_targets=targets))
-        scores = [evaluator.evaluate(record).robustness.score_s for record in records]
-        np.testing.assert_array_equal(scores, np.sort(optimizer.Y[:, 0]))
-        order = np.argsort(optimizer.Y[:, 0], kind="stable")
-        for record, row in zip(records, optimizer.X[order], strict=True):
-            scenario = record.scenario
+        updated = [attempt for attempt in report.attempts if attempt.loss is not None]
+        self.assertEqual(len(updated), len(optimizer.X))
+        np.testing.assert_allclose(
+            optimizer.Y[:, 0], [attempt.loss for attempt in updated]
+        )
+        for attempt, row in zip(updated, optimizer.X, strict=True):
+            scenario = attempt.record.scenario
             np.testing.assert_allclose(
                 row,
                 [
@@ -214,7 +216,187 @@ class BOOptimizerTests(unittest.TestCase):
             )
             self.assertEqual(scenario.ego, base.ego)
             self.assertEqual(scenario.front, base.front)
+        result = report.selection
+        self.assertLessEqual(len(result.records), generation.top_k)
+        self.assertEqual(result.requested_level, generation.aggressiveness)
+        self.assertEqual(result.top_k, generation.top_k)
+        if len(result.records) < generation.top_k:
+            self.assertIn(f"Found {len(result.records)}", result.note)
+            self.assertIn("No scenarios from other levels were added", result.note)
+        else:
+            self.assertIsNone(result.note)
+        for record in result.records:
+            evaluation = Evaluator(EvaluationConfig()).evaluate(record)
+            self.assertFalse(evaluation.collision)
+            self.assertEqual(
+                measured_level(
+                    evaluation.pairs[1].min_ttc_s, evaluation.lane_change_time_s
+                ),
+                generation.aggressiveness,
+            )
         self.assertEqual(base.cutin.x_m, 90)
+
+    def _scripted_search(self, specs, *, top_k=5, level=3, api="search"):
+        simulation = default_simulation()
+        base = default_scenario()
+        points = []
+        seen = {}
+        for name, *_rest in specs:
+            if name not in seen:
+                seen[name] = float(len(seen) + 1)
+            points.append(np.array([2.5, 12.0, 22.0, seen[name]], dtype=float))
+
+        class Scripted:
+            def __init__(self):
+                self._points = iter(points)
+                self.pending = None
+                self.updates = []
+                self.discards = 0
+
+            def suggest(self):
+                self.pending = next(self._points).copy()
+                return self.pending
+
+            def update(self, parameters, score):
+                self.updates.append(float(score))
+                self.pending = None
+
+            def discard(self):
+                self.discards += 1
+                self.pending = None
+
+        outcomes = iter(specs)
+
+        def simulate(scenario):
+            _name, ttc, lct, collision = next(outcomes)
+            ego = VehicleState(scenario.ego.x_m, 4, 0, 25, 5, 2, collision, None, None)
+            front = replace(ego, x_m=scenario.ego.x_m + 120, collided=False)
+            if ttc is None:
+                cutin = replace(ego, y_m=0, speed_mps=25)
+            else:
+                cutin = replace(
+                    ego,
+                    x_m=scenario.ego.x_m + ttc * 5 + 5,
+                    speed_mps=20,
+                    collided=collision,
+                )
+            started = ttc is not None or lct is not None
+            start = 1.0 if started else None
+            completion = None if lct is None or start is None else start + lct
+            return ScenarioRecord(
+                scenario,
+                simulation,
+                "test",
+                "test",
+                [Frame(0, ego, front, cutin, "merge" if started else "warmup")],
+                "collision" if collision else "horizon",
+                start,
+                start,
+                completion,
+            )
+
+        generation = GenerationConfig(
+            base_scenario=base,
+            aggressiveness=level,
+            max_attempts=len(specs),
+            n_initial=2,
+            top_k=top_k,
+        )
+        config = UserConfig(
+            generation, simulation, EvaluationConfig(), InterfaceConfig()
+        )
+        scripted = Scripted()
+        with (
+            patch(
+                "cutin.generation.optim.optimizers.bo.optimizer.BOOptimizer",
+                return_value=scripted,
+            ),
+            patch(
+                "cutin.simulation.adapters.highway_env.adapter.HighwayEnvAdapter.run",
+                side_effect=simulate,
+            ),
+        ):
+            report = run(config) if api == "run" else run_search(config)
+        return report, scripted
+
+    def test_run_keeps_five_distinct_target_level_scenarios(self):
+        specs = [
+            ("a", 3.2, 3.4, False),
+            ("b", 3.5, 3.4, False),
+            ("c", 3.8, 3.4, False),
+            ("d", 4.1, 3.4, False),
+            ("e", 4.4, 3.4, False),
+            ("f", 4.7, 3.4, False),
+            ("a", 3.2, 3.7, False),
+            ("g", 2.4, 2.8, False),
+            ("h", 3.5, 3.5, True),
+            ("i", None, None, False),
+        ]
+        report, scripted = self._scripted_search(specs)
+        expected_losses = []
+        for _name, ttc, lct, _collision in specs:
+            loss = matching_loss(ttc, lct, 3)
+            if loss is not None:
+                expected_losses.append(loss)
+        np.testing.assert_allclose(scripted.updates, expected_losses)
+        self.assertEqual(scripted.discards, 1)
+        result = report.selection
+        self.assertIsNone(result.note)
+        self.assertEqual(len(result.records), 5)
+        self.assertEqual(result.requested_level, 3)
+        observed = []
+        for record in result.records:
+            evaluation = Evaluator(EvaluationConfig()).evaluate(record)
+            self.assertFalse(evaluation.collision)
+            ttc = evaluation.pairs[1].min_ttc_s
+            lct = evaluation.lane_change_time_s
+            self.assertEqual(measured_level(ttc, lct), 3)
+            observed.append(matching_loss(ttc, lct, 3))
+        self.assertEqual(observed, sorted(observed))
+        best = {}
+        for number, (name, ttc, lct, collision) in enumerate(specs, start=1):
+            loss = matching_loss(ttc, lct, 3)
+            if collision or loss is None or measured_level(ttc, lct) != 3:
+                continue
+            current = best.get(name)
+            if current is None or (loss, number) < current:
+                best[name] = (loss, number)
+        expected = sorted(loss for loss, _number in best.values())[:5]
+        np.testing.assert_allclose(observed, expected)
+
+    def test_shortage_returns_the_matches_found_without_padding(self):
+        specs = [
+            ("a", 3.3, 3.4, False),
+            ("b", 3.6, 3.5, False),
+            ("c", 4.2, 3.6, False),
+            ("d", 9.0, 4.8, False),
+            ("e", 1.2, 2.2, False),
+        ]
+        result, _scripted = self._scripted_search(specs, api="run")
+        self.assertEqual(len(result.records), 3)
+        self.assertEqual(
+            result.note,
+            "Found 3 scenarios in aggressiveness level 3; requested 5. "
+            "No scenarios from other levels were added.",
+        )
+        for record in result.records:
+            evaluation = Evaluator(EvaluationConfig()).evaluate(record)
+            self.assertEqual(
+                measured_level(
+                    evaluation.pairs[1].min_ttc_s, evaluation.lane_change_time_s
+                ),
+                3,
+            )
+
+    def test_top_k_must_be_a_positive_integer(self):
+        config = UserConfig(
+            GenerationConfig(base_scenario=default_scenario(), top_k=True),
+            default_simulation(),
+            EvaluationConfig(),
+            InterfaceConfig(),
+        )
+        with self.assertRaisesRegex(ValueError, "top_k"):
+            run_search(config)
 
     def test_search_reports_early_and_late_collisions_and_ranks_near_misses(self):
         simulation = default_simulation()
@@ -283,14 +465,22 @@ class BOOptimizerTests(unittest.TestCase):
             [attempt.number for attempt in report.attempts], [1, 2, 3, 4, 5]
         )
         self.assertEqual([attempt.number for attempt in report.collisions], [1, 5])
-        self.assertEqual([attempt.number for attempt in report.unscored], [1])
+        self.assertEqual([attempt.number for attempt in report.unscored], [1, 4])
         early = report.collisions[0]
         self.assertEqual(
             early.evaluation.robustness.unavailable_reasons, ("merge_not_started",)
         )
+        self.assertIsNone(early.loss)
         self.assertEqual(early.evaluation.pairs[1].min_ttc_s, 1.0)
-        self.assertEqual([attempt.number for attempt in report.scored], [3, 4, 5, 2])
-        np.testing.assert_array_equal(optimizer.Y[:, 0], [0.0, -1.0, -1.0, -1.0])
+        scored = [attempt for attempt in report.attempts if attempt.loss is not None]
+        self.assertEqual([attempt.number for attempt in scored], [2, 3, 5])
+        np.testing.assert_allclose(
+            optimizer.Y[:, 0], [attempt.loss for attempt in scored]
+        )
+        self.assertEqual(
+            [attempt.number for attempt in report.scored],
+            [attempt.number for attempt in sorted(scored, key=lambda item: item.loss)],
+        )
         self.assertEqual([a.number for a in report.near_miss_candidates], [4, 3, 2])
 
     def test_invalid_parameter_shapes_rejected(self):

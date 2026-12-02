@@ -1,12 +1,12 @@
 """Python entry point for optimization-based scenario generation."""
 
 from cutin.config import UserConfig
-from cutin.core.record import ScenarioRecord
+from cutin.generation.interface import GenerationResult
 from cutin.generation.optim.optim_generator import OptimGenerator, SearchReport
 
 
-def run(config: UserConfig) -> list[ScenarioRecord]:
-    """Return generated records ordered by observed TTC/LCT robustness."""
+def run(config: UserConfig) -> GenerationResult:
+    """Return up to top_k scenarios measured in the requested aggressiveness level."""
     generator = OptimGenerator(config)
     return generator.run()
 

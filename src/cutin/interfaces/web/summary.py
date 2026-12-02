@@ -6,7 +6,11 @@ from cutin.config import EvaluationConfig, GenerationConfig
 from cutin.core.record import ScenarioRecord
 from cutin.evaluation.evaluator import Evaluator
 from cutin.evaluation.metrics.ttc import observe_pair as observe_pair
-from cutin.generation.optim.translators.aggressiveness import AggressivenessTranslator
+from cutin.generation.optim.translators.aggressiveness import (
+    AggressivenessTranslator,
+    matching_loss,
+    measured_level,
+)
 
 # Names shown in the page; the record's own field for the cut-in vehicle is `cutin`.
 LABELS = {"ego": "ego", "front": "front", "cutin": "cut_in"}
@@ -18,11 +22,27 @@ class Warnings:
     ttc_warning_s: float
 
 
-def summarize(record: ScenarioRecord, warnings: Warnings) -> dict:
+def summarize(
+    record: ScenarioRecord,
+    warnings: Warnings,
+    *,
+    aggressiveness: int | None = None,
+) -> dict:
+    """Score one record against `aggressiveness`, without relabeling its level.
+
+    The default level is only for a single manual run. Search results must pass
+    the level that was searched. `measured_level` comes from the trajectory.
+    """
     frames = record.frames
-    aggressiveness = GenerationConfig().aggressiveness
-    targets = AggressivenessTranslator().translate(aggressiveness)
+    level = (
+        GenerationConfig().aggressiveness if aggressiveness is None else aggressiveness
+    )
+    targets = AggressivenessTranslator().translate(level)
     result = Evaluator(EvaluationConfig(robustness_targets=targets)).evaluate(record)
+    ttc_s = result.pairs[1].min_ttc_s
+    lct_s = result.lane_change_time_s
+    observed_level = measured_level(ttc_s, lct_s)
+    loss = matching_loss(ttc_s, lct_s, level)
     robustness = result.robustness
     if record.termination_reason == "collision":
         status = "complete" if result.ego_collision else "non_target_collision"
@@ -46,9 +66,14 @@ def summarize(record: ScenarioRecord, warnings: Warnings) -> dict:
         "pairs": pairs,
         "lane_change_time_s": result.lane_change_time_s,
         "lane_change_duration_s": result.lane_change_duration_s,
+        "planned_lane_change_duration_s": (
+            record.scenario.cutin_controller.lane_change_duration_s
+        ),
         "robustness": (
             {
-                "aggressiveness": aggressiveness,
+                "aggressiveness": level,
+                "measured_level": observed_level,
+                "matching_loss": loss,
                 "targets": asdict(targets),
                 **asdict(robustness),
             }
@@ -70,5 +95,5 @@ def summarize(record: ScenarioRecord, warnings: Warnings) -> dict:
             "merge_start_time_s": record.merge_start_time_s,
             "merge_completion_time_s": record.merge_completion_time_s,
         },
-        "summary_version": "web-longitudinal-v3",
+        "summary_version": "web-lct-duration-v4",
     }

@@ -92,10 +92,17 @@ with TemporaryDirectory() as directory:
             metrics = saved["metrics"]
             score = metrics["robustness"]["score_s"]
             assert score is not None
+            measured = metrics["robustness"]["measured_level"]
+            measured_text = "n/a" if measured is None else str(measured)
+            planned = metrics["planned_lane_change_duration_s"]
+            started = metrics["cut_in"]["merge_start_time_s"]
+            level = metrics["robustness"]["aggressiveness"]
             expect(page.locator("#robustness")).to_have_text(
-                f"LCT (merge start): {metrics['lane_change_time_s']:.3f} s · "
-                f"Merge duration: {metrics['lane_change_duration_s']:.3f} s · "
-                f"Robustness score (Ag 5): {score:.3f} s"
+                f"LCT: {metrics['lane_change_time_s']:.3f} s · "
+                f"Planned reference: {planned:.3f} s · "
+                f"Merge start: {started:.3f} s · "
+                f"Measured level: {measured_text} · "
+                f"Robustness score (Ag {level}): {score:.3f} s"
             )
             page.get_by_role("button", name="Unsafe regression").click()
             expect(front).to_have_value("170")
@@ -108,9 +115,11 @@ with TemporaryDirectory() as directory:
             page.get_by_role("button", name="Run and save").click()
             expect(page.locator("#status")).to_contain_text("Loaded")
             assert "ego collision: true" in page.locator("#assessment").inner_text()
+            expect(page.locator("#robustness")).to_contain_text("LCT: n/a")
+            expect(page.locator("#robustness")).to_contain_text("Merge start: 0.400 s")
             expect(page.locator("#robustness")).to_contain_text(
-                "LCT (merge start): 0.400 s · Merge duration: n/a · "
-                "Robustness score (Ag 5): -1.800 s"
+                "Measured level: n/a · "
+                "Robustness score (Ag 5): n/a — merge not completed"
             )
             # The collision ends the run, so the last recorded tick is the seek max.
             last_tick = page.locator("#seek").get_attribute("max")
