@@ -74,7 +74,7 @@ class CutInConfig:
     # Planned lateral-reference duration in seconds.
     lane_change_duration_s: float
     # Time from episode start before preparation can begin; keep lane/speed until then.
-    warmup_s: float = 2.0
+    warmup_s: float = 0.0
     # Allow the bumper gap to exceed the merge threshold by this many metres.
     trigger_tolerance_m: float = 0.1
     # Maximum lateral distance from the destination lane centre for completion, in m.
@@ -88,11 +88,7 @@ class CutInConfig:
 
 @dataclass(frozen=True)
 class RobustnessTargets:
-    """Upper limits for ego–cut-in TTC and observed lane-change duration.
-
-    `lct_upper_s` bounds the actual LCT, completion minus merge start. It is not
-    a limit on the time from episode start until the merge begins.
-    """
+    """Upper limits for ego–cut-in TTC and observed lane-change duration."""
 
     ttc_upper_s: float
     lct_upper_s: float

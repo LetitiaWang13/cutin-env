@@ -55,6 +55,16 @@ On each control tick after warmup, the controller starts merging when the gap
 from the ego front bumper to the cut-in rear bumper is positive and at or below
 `target_gap_m + trigger_tolerance_m`. In preparation, it holds the initial speed.
 
+The default Web and Python generators use `SearchSpaceTranslator`. It samples
+the planned duration, trigger gap, cut-in speed, and a fraction of an estimated
+merge window. Using the initial closing speed, the translator resolves the
+physical center offset as the bumper gap plus vehicle length plus closing speed
+times estimated merge time. It accounts for the control clock, warmup, road room,
+and episode duration. The estimate assumes constant longitudinal speeds. Saved
+scenarios contain the actual physical inputs, including the resolved offset.
+Explicit Python bounds and the independent fallback use the physical offset as
+the fourth input.
+
 Pass the unmodified proposed vector and ONE finite observed scalar to `update`.
 Extract that scalar from the evaluator's result outside this class. Dictionaries,
 TTC/LCT pairs, booleans, `None`, NaN, and infinity are rejected. No arbitrary
@@ -115,9 +125,8 @@ unscorable attempts need separate accounting at the generator level.
 
 ## Connecting the existing simulator
 
-The generator should use a small candidate-to-scenario conversion function.
-For example, the following mapping preserves the base scenario rather than
-mutating shared fixed conditions:
+`SearchSpace.build_scenario()` maps a proposal into a concrete scenario. For a
+proposal already expressed in physical units, its mapping has this form:
 
 ```python
 from dataclasses import replace
@@ -136,19 +145,15 @@ def candidate_to_scenario(base, parameters):
     )
 ```
 
-This demonstrates mapping only, not geometry or warmup-reachability validation.
 The generator must then execute the existing adapter and evaluator, extract one
-finite scalar, and call `optimizer.update(parameters, matching_loss)`.
-The [Python generator workflow](../README.md#run-bayesian-optimization) feeds the
-equal-weight distance of observed TTC and actual lane-change duration to the
-requested aggressiveness level. It does not minimize the signed robustness
-score. The search report retains every attempt and provides views for scored
-runs, unscored runs, collisions, collision-free near-miss candidates, and the
-at-most-five target-level selection.
-
-Minimizing safety robustness is not aggressiveness matching. The matching loss
-is computed outside this optimizer. Unfinished lane changes and missing TTC
-values are discarded instead of being replaced with zero.
+finite objective, and call `optimizer.update(parameters, objective)`.
+The [Python generator workflow](../README.md#run-bayesian-optimization) uses
+the signed robustness score for collision-free proposals that meet the requested
+limits. Other scored proposals use the smaller upper limit plus the absolute
+score, which places them above every eligible proposal for minimization.
+A proposal with missing TTC or an uncompleted merge contributes no training
+observation. The search report retains all attempts and selects up to `top_k`
+distinct collision-free runs that meet both limits.
 
 ## Limits and verification
 

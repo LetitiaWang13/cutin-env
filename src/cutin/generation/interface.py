@@ -8,10 +8,9 @@ from cutin.core.record import ScenarioRecord
 
 @dataclass(frozen=True)
 class GenerationResult:
-    """Target-level scenarios kept after search.
+    """Scenarios meeting the requested limits, kept after search.
 
-    `records` never includes other levels to fill `top_k`. `note` explains a
-    short list and is None when the requested count was found.
+    `note` explains a short list and is None when the requested count was found.
     """
 
     records: tuple[ScenarioRecord, ...]

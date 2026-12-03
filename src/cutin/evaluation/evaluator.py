@@ -13,13 +13,13 @@ class EvaluationResult:
     """Observed metrics, with collision roles taken from the first collided frame."""
 
     pairs: tuple[ttc.PairMinima, ttc.PairMinima]
-    lane_change_time_s: float | None  # Actual LCT: completion minus merge start.
+    lane_change_time_s: float | None  # LCT: observed merge duration.
     first_collision_tick: int | None
     first_ego_collision_tick: int | None
     collision_roles: tuple[str, ...]
     robustness: RobustnessResult | None = None
-    lane_change_duration_s: float | None = None  # Same observed duration as LCT.
-    merge_start_time_s: float | None = None  # Onset from episode zero; not LCT.
+    lane_change_duration_s: float | None = None
+    merge_start_time_s: float | None = None
 
     @property
     def collision(self) -> bool:

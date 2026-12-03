@@ -11,10 +11,14 @@ from math import isfinite
 from typing import Any
 
 from cutin.config import CutInConfig, GenerationConfig, IDMConfig, SimulationConfig
-from cutin.core.scenario import InitialVehicleState, RoadConfig, ScenarioConfig
+from cutin.core.scenario import (
+    VEHICLE_LENGTH_M,
+    InitialVehicleState,
+    RoadConfig,
+    ScenarioConfig,
+)
 
 # highway-env's default vehicle footprint; the adapter copies it into every frame.
-VEHICLE_LENGTH_M = 5.0
 VEHICLE_WIDTH_M = 2.0
 POSITION_CLEARANCE_M = 0.1
 LANES = {"ego": 1, "front": 1, "cutin": 0}  # The fixed three-lane scene.
@@ -55,14 +59,20 @@ def default_search() -> SearchSettings:
 
 
 def search_info() -> dict[str, Any]:
-    """Level bands and optimizer ranges for the page; read from the framework."""
-    from cutin.generation.optim.translators.aggressiveness import LEVELS
+    """Level thresholds and optimizer ranges for the page."""
+    from cutin.generation.optim.translators.aggressiveness import (
+        LEVELS,
+        AggressivenessTranslator,
+    )
 
     info: dict[str, Any] = {
         **asdict(default_search()),
         "max_attempts_limit": MAX_ATTEMPTS,
         "top_k_limit": MAX_TOP_K,
-        "levels": [asdict(level) for level in LEVELS],
+        "levels": [
+            {"level": level, **asdict(AggressivenessTranslator().translate(level))}
+            for level in LEVELS
+        ],
         "available": True,
         "parameters": [],
     }

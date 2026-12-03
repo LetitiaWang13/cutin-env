@@ -6,7 +6,7 @@ from cutin.generation.optim.optim_generator import OptimGenerator, SearchReport
 
 
 def run(config: UserConfig) -> GenerationResult:
-    """Return up to top_k scenarios measured in the requested aggressiveness level."""
+    """Return up to top_k scenarios meeting the requested aggressiveness limits."""
     generator = OptimGenerator(config)
     return generator.run()
 

@@ -1,4 +1,4 @@
-"""Observed lane-change onset and the actual lane-change time."""
+"""Observed lane-change onset and duration."""
 
 from dataclasses import dataclass
 from math import isfinite
@@ -9,7 +9,7 @@ from cutin.core.record import ScenarioRecord
 
 @dataclass(frozen=True)
 class LaneChangeMeasurement:
-    """Onset is kept for the record. Only `duration_s` is the actual LCT."""
+    """LCT is the observed duration from merge start to completion."""
 
     start_time_s: float | None
     duration_s: float | None
@@ -18,28 +18,27 @@ class LaneChangeMeasurement:
             "merge_not_started",
             "invalid_merge_start_time",
             "merge_not_completed",
+            "invalid_merge_completion_time",
         ]
         | None
     ) = None
 
 
 def observe(record: ScenarioRecord) -> LaneChangeMeasurement:
-    """Measure onset from episode zero and LCT as completion minus onset.
-
-    A maneuver that never finishes has LCT `None` and a reason. The missing
-    duration is not replaced with zero or with the onset time.
-    """
+    """Measure onset and include duration when a valid completion is recorded."""
     start = record.merge_start_time_s
     completion = record.merge_completion_time_s
     if start is None and completion is None:
         return LaneChangeMeasurement(None, None, "merge_not_started")
     if start is None or not isfinite(start) or start < 0:
         return LaneChangeMeasurement(None, None, "invalid_merge_start_time")
-    if completion is None or not isfinite(completion) or completion <= start:
+    if completion is None:
         return LaneChangeMeasurement(start, None, "merge_not_completed")
+    if not isfinite(completion) or completion <= start:
+        return LaneChangeMeasurement(start, None, "invalid_merge_completion_time")
     return LaneChangeMeasurement(start, completion - start)
 
 
 def compute(record: ScenarioRecord) -> float | None:
-    """Return the actual LCT: observed completion time minus merge start."""
+    """Return observed merge completion time minus start time."""
     return observe(record).duration_s

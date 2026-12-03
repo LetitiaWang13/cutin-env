@@ -2,13 +2,13 @@
 
 `run_search` repeats the loop of `OptimGenerator.search()` so the page can show
 progress and cancel. Proposal, scoring and selection come from the framework:
-`BOOptimizer`, `measured_level`, `matching_loss`, `SearchAttempt` and
+`BOOptimizer`, `SearchSpaceTranslator`, `measured_level`, `SearchAttempt` and
 `SearchReport.selection`. The page only adds progress, cancelling and saving.
 """
 
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from threading import Event, Lock, Thread
@@ -20,9 +20,9 @@ from cutin.evaluation.evaluator import Evaluator
 from cutin.generation.optim.optim_generator import SearchAttempt, SearchReport
 from cutin.generation.optim.translators.aggressiveness import (
     AggressivenessTranslator,
-    matching_loss,
     measured_level,
 )
+from cutin.generation.optim.translators.searchspace import SearchSpaceTranslator
 from cutin.interfaces.web import storage
 from cutin.interfaces.web.inputs import SearchSettings
 from cutin.interfaces.web.summary import Warnings, summarize
@@ -44,41 +44,28 @@ class SearchRequest:
 def run_search(
     request: SearchRequest, progress: Progress, cancelled: Callable[[], bool]
 ) -> SearchReport:
-    """Default searcher: BO on the matching loss, one simulation per proposal."""
+    """Search for small nonnegative robustness, one simulation per proposal."""
     settings = request.settings
     level = settings.aggressiveness
     targets = AggressivenessTranslator().translate(level)
     evaluator = Evaluator(EvaluationConfig(robustness_targets=targets))
     # Imported here so the page starts without the optional BO and backend stacks.
-    from cutin.generation.optim.optimizers.bo.optimizer import (
-        DEFAULT_BOUNDS,
-        BOOptimizer,
-    )
+    from cutin.generation.optim.optimizers.bo.optimizer import BOOptimizer
     from cutin.simulation.adapters.highway_env.adapter import HighwayEnvAdapter
 
+    space = SearchSpaceTranslator().translate(request.base, request.simulation, targets)
     optimizer = BOOptimizer(
-        bounds=DEFAULT_BOUNDS,
+        bounds=space.bounds,
         n_initial=settings.n_initial,
         seed=settings.optimizer_seed,
     )
     adapter = HighwayEnvAdapter(request.simulation)
-    base = request.base
     attempts: list[SearchAttempt] = []
     for number in range(1, settings.max_attempts + 1):
         if cancelled():
             raise Cancelled
         parameters = optimizer.suggest()
-        duration, gap, speed, offset = map(float, parameters)
-        scenario = replace(
-            base,
-            cutin=replace(base.cutin, x_m=base.ego.x_m + offset, speed_mps=speed),
-            cutin_controller=replace(
-                base.cutin_controller,
-                target_gap_m=gap,
-                lane_change_duration_s=duration,
-            ),
-        )
-        record = adapter.run(scenario)
+        record = adapter.run(space.build_scenario(parameters))
         evaluation = evaluator.evaluate(record)
         ttc_s = evaluation.pairs[1].min_ttc_s
         lct_s = evaluation.lane_change_time_s
@@ -87,13 +74,13 @@ def run_search(
             record,
             evaluation,
             measured_level(ttc_s, lct_s),
-            matching_loss(ttc_s, lct_s, level),
         )
         attempts.append(attempt)
-        if attempt.loss is None:
+        objective = attempt.objective_s(targets)
+        if objective is None:
             optimizer.discard()
         else:
-            optimizer.update(parameters, attempt.loss)
+            optimizer.update(parameters, objective)
         progress(attempts)
     return SearchReport(targets, tuple(attempts), level, settings.top_k)
 
@@ -111,7 +98,7 @@ class SearchJob:
     on_finish: Callable[[], None]
     state: str = "running"
     completed: int = 0
-    best_loss: float | None = None
+    best_score_s: float | None = None
     in_level: int = 0
     collisions: int = 0
     unscored: int = 0
@@ -140,7 +127,7 @@ class SearchJob:
                 "total": settings.max_attempts,
                 "requested_level": settings.aggressiveness,
                 "top_k": settings.top_k,
-                "best_loss": self.best_loss,
+                "best_score_s": self.best_score_s,
                 "in_level": self.in_level,
                 "collisions": self.collisions,
                 "unscored": self.unscored,
@@ -151,22 +138,21 @@ class SearchJob:
             }
 
     def _progress(self, attempts: list[SearchAttempt]) -> None:
-        level = self.request.settings.aggressiveness
         counts = Counter(
             "none" if a.measured_level is None else str(a.measured_level)
             for a in attempts
         )
-        losses = [a.loss for a in attempts if a.loss is not None]
+        scores = [score for a in attempts if (score := a.score_s) is not None]
+        eligible_scores = [
+            score for a in attempts if a.eligible and (score := a.score_s) is not None
+        ]
         with self._lock:
             self.completed = len(attempts)
-            self.best_loss = min(losses) if losses else None
+            self.best_score_s = min(eligible_scores, default=None)
             self.levels = dict(counts)
             self.collisions = sum(a.evaluation.collision for a in attempts)
-            self.unscored = len(attempts) - len(losses)
-            self.in_level = sum(
-                a.measured_level == level and not a.evaluation.collision
-                for a in attempts
-            )
+            self.unscored = len(attempts) - len(scores)
+            self.in_level = len(eligible_scores)
 
     def _work(self) -> None:
         try:
@@ -201,7 +187,7 @@ class SearchJob:
                 "kept": len(selection.records),
                 "attempt": attempt.number,
                 "attempts": len(report.attempts),
-                "matching_loss": attempt.loss,
+                "score_s": attempt.score_s,
                 "requested_level": report.requested_level,
                 "parameters": {
                     "lane_change_duration_s": (
@@ -219,7 +205,7 @@ class SearchJob:
                     "id": identifier,
                     "rank": rank,
                     "attempt": attempt.number,
-                    "loss": attempt.loss,
+                    "score_s": attempt.score_s,
                 }
             )
         with self._lock:
