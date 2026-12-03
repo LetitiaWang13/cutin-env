@@ -18,7 +18,7 @@ from cutin.simulation.adapters.highway_env.controllers.idm import IDMController
 from cutin.simulation.interface import Simulator
 
 # Bump when custom controller behavior changes; native IDM is versioned by backend.
-CONTROLLER_VERSION = "native-idm+cutin-v1"
+CONTROLLER_VERSION = "native-idm+cutin-v3"
 
 
 class HighwayEnvAdapter(Simulator):

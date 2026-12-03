@@ -66,7 +66,6 @@ class CutInController:
         self.prepare_start_time_s: float | None = None
         self.merge_start_time_s: float | None = None
         self.merge_completion_time_s: float | None = None
-        self._previous_gap_error_m: float | None = None
 
     @property
     def relative_gap_m(self) -> float:
@@ -115,15 +114,10 @@ class CutInController:
                 self.phase = CutInPhase.PREPARE
                 self.prepare_start_time_s = time_s
             if self.phase == CutInPhase.PREPARE:
-                error = self.relative_gap_m - self.config.target_gap_m
-                crossed = (
-                    self._previous_gap_error_m is not None
-                    and self._previous_gap_error_m * error < 0
-                )
-                if abs(error) <= self.config.trigger_tolerance_m or crossed:
+                max_gap_m = self.config.target_gap_m + self.config.trigger_tolerance_m
+                if 0 < self.relative_gap_m <= max_gap_m:
                     self.phase = CutInPhase.MERGE
                     self.merge_start_time_s = time_s
-                self._previous_gap_error_m = error
 
         if self.phase == CutInPhase.MERGE:
             lane = self.vehicle.road.network.get_lane(self.target_lane_index)

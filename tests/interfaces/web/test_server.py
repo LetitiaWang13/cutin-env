@@ -16,7 +16,13 @@ def test_assets_and_defaults(web, http):
         assert headers["X-Content-Type-Options"] == "nosniff"
         assert "default-src 'self'" in headers["Content-Security-Policy"]
     defaults = json.loads(http(web, "GET", "/api/defaults")[1])
-    assert set(defaults) == {"scenario", "simulation", "evaluation", "vehicle"}
+    assert set(defaults) == {
+        "scenario",
+        "simulation",
+        "evaluation",
+        "search",
+        "vehicle",
+    }
     assert defaults["scenario"]["cutin_controller"]["target_gap_m"] == 25
 
 
@@ -29,6 +35,13 @@ def test_unnamed_run_is_saved_and_reloadable(web, defaults, http):
     saved = json.loads(content)
     assert status == 200 and set(saved) == {"record", "metrics"}
     assert saved["metrics"]["assessment_status"] == "complete"
+    assert saved["metrics"]["lane_change_time_s"] is None
+    assert saved["metrics"]["lane_change_duration_s"] is None
+    assert saved["metrics"]["robustness"]["score_s"] is None
+    assert saved["metrics"]["robustness"]["unavailable_reasons"] == [
+        "no_valid_cutin_ttc",
+        "merge_not_started",
+    ]
     assert len(saved["record"]["frames"]) == 3
     assert json.loads(http(web, "GET", "/api/runs")[1])["ids"] == [identifier]
 

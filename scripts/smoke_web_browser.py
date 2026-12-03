@@ -1,7 +1,10 @@
 """Optional Chromium smoke; run with uv's --with playwright dependency."""
 
+import json
 import os
 import re
+import time
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -9,10 +12,52 @@ from urllib.parse import quote
 
 from playwright.sync_api import expect, sync_playwright
 
+from cutin.config import EvaluationConfig
+from cutin.evaluation.evaluator import Evaluator
+from cutin.generation.optim.optim_generator import SearchAttempt, SearchReport
+from cutin.generation.optim.translators.aggressiveness import AggressivenessTranslator
+from cutin.interfaces.web.search import Cancelled
 from cutin.interfaces.web.server import WebServer
+from cutin.simulation.adapters.highway_env.adapter import HighwayEnvAdapter
+
+# (merge duration s, trigger gap m, cut-in speed m/s, start offset m)
+CANDIDATES = ((2.5, 15.0, 20.0, 30.0), (3.0, 12.0, 18.0, 25.0), (2.0, 10.0, 21.0, 35.0))
+
+
+def smoke_search(request, progress, cancelled):
+    """Slow, deterministic stand-in for the optimizer: real simulations of fixed
+    candidates, all labelled level 5, so the page flow does not depend on BO luck."""
+    settings, base = request.settings, request.base
+    targets = AggressivenessTranslator().translate(settings.aggressiveness)
+    evaluator = Evaluator(EvaluationConfig(robustness_targets=targets))
+    adapter = HighwayEnvAdapter(request.simulation)
+    attempts = []
+    for number in range(1, settings.max_attempts + 1):
+        if cancelled():
+            raise Cancelled
+        duration, gap, speed, offset = CANDIDATES[(number - 1) % len(CANDIDATES)]
+        scenario = replace(
+            base,
+            cutin=replace(
+                base.cutin, x_m=base.ego.x_m + offset + number, speed_mps=speed
+            ),
+            cutin_controller=replace(
+                base.cutin_controller, target_gap_m=gap, lane_change_duration_s=duration
+            ),
+        )
+        record = adapter.run(scenario)
+        attempts.append(
+            SearchAttempt(number, record, evaluator.evaluate(record), 5, number * 0.5)
+        )
+        progress(attempts)
+        time.sleep(0.15)
+    return SearchReport(
+        targets, tuple(attempts), settings.aggressiveness, settings.top_k
+    )
+
 
 with TemporaryDirectory() as directory:
-    server = WebServer(Path(directory), 0)
+    server = WebServer(Path(directory), 0, searcher=smoke_search)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -24,98 +69,161 @@ with TemporaryDirectory() as directory:
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(f"http://127.0.0.1:{server.server_port}/?autorun=0")
             expect(page.locator("#status")).to_contain_text("Ready.")
-            assert page.locator("#scenario-form input[type=range]").count() == 12
+            assert page.locator("#scenario-form input[type=range]").count() == 4
             invalid_front = page.get_by_label("Front x (m)", exact=True)
             invalid_front.fill("55.05")
             expect(page.locator("#position-errors")).to_be_visible()
             expect(page.locator("#position-errors")).to_contain_text("ego/front")
             expect(page.locator("#position-errors")).to_contain_text("5.100 m")
-            expect(page.get_by_role("button", name="Run and save")).to_be_disabled()
+            expect(
+                page.get_by_role("button", name="Optimize and save")
+            ).to_be_disabled()
             expect(invalid_front).to_have_attribute("aria-invalid", "true")
-            page.get_by_role("button", name="Baseline", exact=True).click()
+            page.get_by_role("button", name="Reset to defaults").click()
             expect(page.locator("#position-errors")).to_be_hidden()
-            expect(page.get_by_role("button", name="Run and save")).to_be_enabled()
+            expect(page.get_by_role("button", name="Optimize and save")).to_be_enabled()
             positions = [
                 page.get_by_label(f"{role} x (m)", exact=True).bounding_box()
-                for role in ("Ego", "Front", "Cut-in")
+                for role in ("Ego", "Front")
             ]
-            assert positions[0]["x"] < positions[1]["x"] < positions[2]["x"]
+            assert positions[0]["x"] < positions[1]["x"]
             assert len({box["y"] for box in positions}) == 1
-            slider = page.get_by_label("Ego speed (m/s) slider", exact=True)
-            number = page.get_by_label("Ego speed (m/s)", exact=True)
-            slider.fill("26.4")
-            expect(number).to_have_value("26.4")
+            seed = page.get_by_label("Scenario seed", exact=True)
+            first_seed = seed.input_value()
+            assert first_seed != "17", "the seed is random on page load"
+            assert page.get_by_label("Ego speed (m/s) slider", exact=True).count() == 0
+            slider = page.get_by_label("Scenarios to keep slider", exact=True)
+            number = page.get_by_label("Scenarios to keep", exact=True)
+            slider.fill("4")
+            expect(number).to_have_value("4")
             slider.press("ArrowRight")
-            expect(number).to_have_value("26.5")
-            number.fill("26.425")
-            expect(number).to_have_value("26.425")
-            expect(slider).to_have_value("26.4")
+            expect(number).to_have_value("5")
+            number.fill("11")
+            expect(number).to_have_value("11")
+            expect(slider).to_have_value("10")
+            expect(page.locator(".keep-field .precision-hint")).to_be_visible()
+            page.get_by_label("Ego speed (m/s)", exact=True).fill("26.425")
             front = page.get_by_label("Front x (m)", exact=True)
             front.fill("1234.125")
             expect(front).to_have_value("1234.125")
-            expect(page.get_by_label("Front x (m) slider", exact=True)).to_have_value(
-                "200"
-            )
             expect(page.locator("#offsets")).to_contain_text("+1184.13 m")
-            expect(page.locator(".front .precision-hint").first).to_be_visible()
-            expect(page.locator(".ego .precision-hint").nth(1)).to_be_visible()
+            assert page.get_by_label("Cut-in x (m)").count() == 0, "cut-in is optimized"
+            assert page.get_by_label("Merge gap threshold (m)").count() == 0
             speeds = [
                 page.get_by_label(f"{role} speed (m/s)", exact=True).bounding_box()
-                for role in ("Ego", "Front", "Cut-in")
+                for role in ("Ego", "Front")
             ]
             assert len({box["y"] for box in speeds}) == 1
             assert not page.locator(".advanced").evaluate("el => el.open")
             page.locator(".advanced summary").click()
             expect(page.get_by_label("Physics Hz", exact=True)).to_have_value("30")
             expect(page.get_by_label("Controller Hz", exact=True)).to_have_value("10")
-            page.locator(".advanced summary").click()
+            expect(page.get_by_label("Simulations (max)")).to_have_value("100")
+            expect(page.get_by_label("Random starts")).to_have_value("30")
+            # Leave Advanced open: later steps edit the search budget.
+            assert page.locator("input[name=level]").count() == 5
+            expect(page.locator('input[name=level][value="5"]')).to_be_checked()
+            expect(page.locator("#level-hint")).to_contain_text("under 2 s")
+            page.locator('input[name=level][value="3"]').check()
+            expect(page.locator("#level-hint")).to_contain_text("3–4.9 s")
+            expect(page.locator("#search-ranges")).to_contain_text(
+                "start offset ahead of ego 0–40 m"
+            )
+            page.locator('input[name=level][value="5"]').check()
+            page.get_by_label("Simulations (max)").fill("6")
+            page.get_by_label("Random starts").fill("3")
+            page.get_by_label("Scenarios to keep", exact=True).fill("2")
             # Number fields remain authoritative even when the quick slider
             # cannot represent the typed precision/range.
             expect(page.locator("#run-name")).to_have_value("Input 1")
-            page.get_by_role("button", name="Run and save").click()
-            expect(page.locator("#status")).to_contain_text("Loaded")
-            expect(page.locator("#run-feedback")).to_contain_text("already loaded")
-            expect(page.locator("#saved option:checked")).to_have_text("Input 1")
+            used_seed = seed.input_value()
+            page.get_by_role("button", name="Optimize and save").click()
+            expect(page.locator("#progress-box")).to_be_visible()
+            expect(page.locator("#progress-text")).to_contain_text("of 6")
+            expect(page.get_by_role("button", name="Optimizing…")).to_be_disabled()
+            expect(page.locator("#status")).to_contain_text("Loaded", timeout=60000)
+            expect(page.locator("#progress-box")).to_be_hidden()
+            expect(page.locator("#run-feedback")).to_contain_text("Kept 2 of 2")
+            expect(page.locator("#run-feedback")).to_contain_text("level 5")
+            expect(page.locator("#saved option:checked")).to_have_text(
+                "Input 1 · result 1"
+            )
+            assert page.locator("#saved option").count() == 2
+            expect(page.locator("#result-detail")).to_contain_text(
+                "Optimizer result 1 of 2 (level 5) · simulation 1 of 6"
+            )
             expect(page.locator("#run-name")).to_have_value("Input 2")
-            expect(page.locator("#run-feedback")).to_contain_text("no refresh needed")
             page.get_by_role("button", name="Go to loaded replay").click()
             expect(page.locator("#play")).to_be_focused()
-            (folder,) = Path(directory).glob("*-Input 1")
-            assert re.fullmatch(r"\d{8}-\d{6}-Input 1", folder.name)
+            (folder,) = Path(directory).glob("*-Input 1-1")
+            assert re.fullmatch(r"\d{8}-\d{6}-Input 1-1", folder.name)
             assert (folder / "record.json").is_file()
+            assert len(list(Path(directory).glob("*-Input 1-*"))) == 2
             saved = page.request.get(
                 f"http://127.0.0.1:{server.server_port}/api/runs/{quote(folder.name)}"
             ).json()
+            assert saved["record"]["scenario"]["seed"] == int(used_seed)
+            assert seed.input_value() != used_seed, "a new input draws a new seed"
             assert saved["record"]["scenario"]["ego"]["speed_mps"] == 26.425
             assert saved["record"]["scenario"]["front"]["x_m"] == 1234.125
-            page.get_by_role("button", name="Unsafe regression").click()
+            metrics = saved["metrics"]
+            score = metrics["robustness"]["score_s"]
+            assert score is not None
+            (cutin_pair,) = [p for p in metrics["pairs"] if p["other_role"] == "cut_in"]
+            expect(page.locator("#fig-ttc")).to_have_text(
+                f"{cutin_pair['min_ttc_s']:.3f} s"
+            )
+            expect(page.locator("#fig-lct")).to_have_text(
+                f"{metrics['lane_change_time_s']:.3f} s"
+            )
+            expect(page.locator("#fig-score")).to_have_text(f"{score:.3f} s")
+            expect(page.locator("#fig-score-label")).to_have_text("Robustness score")
+            expect(page.locator("#fig-ttc-note")).to_contain_text("limit under 2 s")
+            expect(page.locator("#fig-lct-note")).to_contain_text("limit under 2.6 s")
+            assert page.locator("#pairs, #metrics, #assessment").count() == 0
+            page.get_by_role("button", name="Reset to defaults").click()
             expect(front).to_have_value("170")
             expect(page.locator("#position-errors")).to_be_hidden()
-            expect(page.get_by_role("button", name="Run and save")).to_be_enabled()
-            expect(page.locator(".front .precision-hint").first).to_be_hidden()
-            expect(page.get_by_label("Front x (m) slider", exact=True)).to_have_value(
-                "170"
+            expect(page.get_by_role("button", name="Optimize and save")).to_be_enabled()
+            assert seed.input_value() != used_seed, "reset draws a new seed"
+            # A level with no matching scenario keeps the replay and says so.
+            before = page.locator("#status").inner_text()
+            page.locator('input[name=level][value="3"]').check()
+            page.get_by_label("Simulations (max)").fill("3")
+            page.get_by_label("Random starts").fill("1")
+            page.get_by_role("button", name="Optimize and save").click()
+            expect(page.locator("#run-feedback")).to_contain_text(
+                "No collision-free scenario in level 3", timeout=60000
             )
-            page.get_by_role("button", name="Run and save").click()
-            expect(page.locator("#status")).to_contain_text("Loaded")
-            assert "ego collision: true" in page.locator("#assessment").inner_text()
-            # The collision ends the run, so the last recorded tick is the seek max.
-            last_tick = page.locator("#seek").get_attribute("max")
-            assert 0 < int(last_tick) < 200
-            page.locator("#seek").fill(last_tick)
-            page.locator("#seek").dispatch_event("input")
-            assert f"tick {last_tick} " in page.locator("#clock").inner_text()
+            expect(page.locator("#run-feedback")).to_contain_text("level 5: 3")
+            assert page.locator("#saved option").count() == 2
+            assert not list(Path(directory).glob("*-Input 2-*"))
+            # Cancel stops the job and saves nothing.
+            page.locator('input[name=level][value="5"]').check()
+            page.get_by_label("Simulations (max)").fill("40")
+            page.get_by_label("Random starts").fill("5")
+            page.get_by_role("button", name="Optimize and save").click()
+            expect(page.locator("#progress-text")).to_contain_text("Simulation")
+            page.get_by_role("button", name="Cancel").click()
+            expect(page.locator("#run-feedback")).to_contain_text("Cancelled after")
+            expect(page.locator("#progress-box")).to_be_hidden()
+            expect(page.get_by_role("button", name="Optimize and save")).to_be_enabled()
+            assert not list(Path(directory).glob("*-Input 2-*"))
+            page.get_by_label("Simulations (max)").fill("2")
+            page.get_by_label("Random starts").fill("1")
+            page.get_by_label("Scenarios to keep", exact=True).fill("1")
+            page.get_by_role("button", name="Optimize and save").click()
+            expect(page.locator("#run-feedback")).to_contain_text(
+                "Kept 1 of 1", timeout=60000
+            )
+            expect(page.locator("#result-detail")).to_contain_text("ego collision: no")
+            assert page.locator("#seek").get_attribute("max") == "360"
+            for view in ("wide", "fit", "follow"):
+                page.locator("#view").select_option(view)
             if os.environ.get("CUTIN_SMOKE_SCREENSHOT"):
                 page.screenshot(
                     path=os.environ["CUTIN_SMOKE_SCREENSHOT"], full_page=True
                 )
-            page.get_by_role("button", name="Play", exact=True).click()
-            expect(page.locator("#play")).to_have_text("Play")
-            assert f"tick {last_tick} " in page.locator("#clock").inner_text()
-            page.get_by_role("button", name="Baseline", exact=True).click()
-            page.get_by_role("button", name="Run and save").click()
-            expect(page.locator("#assessment")).to_contain_text("ego collision: false")
-            assert page.locator("#seek").get_attribute("max") == "360"
             # Only lane pixels: ignore vehicle bodies/labels so camera motion
             # cannot pass this regression merely by moving another vehicle.
             lane_pixels = """() => {
@@ -136,10 +244,25 @@ with TemporaryDirectory() as directory:
             page.locator("#seek").dispatch_event("input")
             assert page.evaluate(lane_pixels) == initial, "seek must restore phase"
             assert page.locator("#saved option").count() == 3
-            page.locator("#saved").select_option(label="Input 1")
-            expect(page.locator("#status")).to_contain_text("-Input 1.")
+            page.locator("#saved").select_option(label="Input 1 · result 1")
+            expect(page.locator("#status")).to_contain_text("-Input 1-1.")
+            metrics["summary_version"] = "web-longitudinal-v2"
+            metrics["lane_change_time_s"] = metrics.pop("lane_change_duration_s")
+            legacy_lct_margin = metrics["lane_change_time_s"] - 2.8
+            metrics["robustness"]["targets"]["lct_upper_s"] = 2.8
+            metrics["robustness"]["lct_margin_s"] = legacy_lct_margin
+            metrics["robustness"]["score_s"] = max(
+                metrics["robustness"]["ttc_margin_s"], legacy_lct_margin
+            )
+            (folder / "metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
             page.get_by_role("button", name="Load saved run").click()
-            expect(page.locator("#status")).to_contain_text("Loaded 20")
+            expect(page.locator("#fig-lct-label")).to_have_text("LCT (legacy)")
+            expect(page.locator("#fig-lct")).to_have_text(
+                f"{metrics['lane_change_time_s']:.3f} s"
+            )
+            expect(page.locator("#fig-score-label")).to_have_text(
+                "Legacy robustness score"
+            )
             # A reload is a new session: earlier runs stay on disk but leave the list.
             page.reload()
             expect(page.locator("#status")).to_contain_text("Ready.")
@@ -151,7 +274,7 @@ with TemporaryDirectory() as directory:
             )
             mobile = [
                 page.get_by_label(f"{role} x (m)", exact=True).bounding_box()
-                for role in ("Ego", "Front", "Cut-in")
+                for role in ("Ego", "Front")
             ]
             assert len({box["y"] for box in mobile}) == 1
             # A plain page load runs the default scenario and shows its replay.
@@ -159,7 +282,7 @@ with TemporaryDirectory() as directory:
             auto.on("pageerror", lambda error: errors.append(str(error)))
             auto.goto(f"http://127.0.0.1:{server.server_port}/")
             expect(auto.locator("#status")).to_contain_text("Loaded")
-            expect(auto.locator("#assessment")).to_contain_text("ego collision: false")
+            expect(auto.locator("#result-detail")).to_contain_text("ego collision: no")
             expect(auto.locator("#play")).to_be_enabled()
             expect(auto.locator("#saved option:checked")).to_have_text("default")
             assert auto.locator("#saved option").count() == 1, (

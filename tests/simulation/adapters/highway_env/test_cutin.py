@@ -77,8 +77,9 @@ def test_quintic_reference_endpoints_and_midpoint():
     assert lateral_reference(1, 2, 4, 0) == pytest.approx((2, -3.75))
 
 
-def test_warmup_defers_a_ready_merge_without_moving_the_vehicle(road):
-    _, _, cut_in = make_traffic(road, cut_in_x=80, cut_in_speed=25)
+@pytest.mark.parametrize("gap_m", [15.56, 25, 25.05])
+def test_warmup_defers_a_ready_merge_without_moving_the_vehicle(road, gap_m):
+    _, _, cut_in = make_traffic(road, cut_in_x=55 + gap_m, cut_in_speed=25)
     vehicle = cut_in.vehicle
     initial_pose = (*vehicle.position, vehicle.heading, vehicle.speed)
     for time_s in (0, 1, 1.9):
@@ -91,23 +92,38 @@ def test_warmup_defers_a_ready_merge_without_moving_the_vehicle(road):
     assert cut_in.phase == CutInPhase.MERGE
 
 
-@pytest.mark.parametrize("initial_gap, next_gap", [(35, 24), (15, 26)])
-def test_trigger_detects_crossing_between_control_ticks(road, initial_gap, next_gap):
-    _, _, cut_in = make_traffic(road, cut_in_x=55 + initial_gap)
+def test_gap_below_threshold_starts_merge_at_next_control_tick(road):
+    _, _, cut_in = make_traffic(road, cut_in_x=90)
     cut_in.act(2)
     assert cut_in.phase == CutInPhase.PREPARE
-    cut_in.vehicle.position[0] = 55 + next_gap
+    cut_in.vehicle.position[0] = 79
     cut_in.act(2.1)
     assert cut_in.phase == CutInPhase.MERGE
     assert cut_in.merge_start_time_s == 2.1
     assert abs(cut_in.relative_gap_m - 25) > cut_in.config.trigger_tolerance_m
 
 
-def test_crossing_during_warmup_is_not_latched_for_a_late_merge(road):
+@pytest.mark.parametrize("cut_in_x", [45, 53, 55])
+def test_merge_waits_for_positive_bumper_clearance_ahead_of_ego(road, cut_in_x):
+    _, _, cut_in = make_traffic(road, cut_in_x=cut_in_x)
+    cut_in.act(2)
+    assert cut_in.prepare_start_time_s == 2
+    assert cut_in.phase == CutInPhase.PREPARE
+    assert cut_in.merge_start_time_s is None
+
+    cut_in.vehicle.position[0] = 55.01
+    cut_in.act(2.1)
+    assert cut_in.phase == CutInPhase.MERGE
+    assert cut_in.merge_start_time_s == 2.1
+
+
+def test_gap_below_threshold_only_during_warmup_does_not_start_merge(road):
     _, _, cut_in = make_traffic(road)
     cut_in.act(0)
     cut_in.vehicle.position[0] = 79  # Already past the target before warmup ends.
     cut_in.act(1)
+    assert cut_in.phase == CutInPhase.WARMUP
+    cut_in.vehicle.position[0] = 80.2  # Above the threshold and its tolerance.
     cut_in.act(2)
     cut_in.act(3)
     assert cut_in.phase == CutInPhase.PREPARE

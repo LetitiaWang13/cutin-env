@@ -29,6 +29,8 @@ def test_horizon_run_without_collision_is_complete_not_safe(record):
     assert front["min_gap_m"] == pytest.approx(55.0)
     assert front["min_ttc_s"] is None  # Equal speeds never close.
     assert cut_in["min_gap_m"] is None  # Never overlapping laterally.
+    assert front["ttc_unavailable_counts"]["not_closing"] == 3
+    assert cut_in["ttc_unavailable_counts"]["no_lateral_overlap"] == 3
 
 
 def test_ego_collision_terminates_with_flags_and_warnings(record):
@@ -36,6 +38,31 @@ def test_ego_collision_terminates_with_flags_and_warnings(record):
     assert summary["termination_reason"] == "collision"
     assert summary["ego_collision"] and summary["first_ego_collision_tick"] == 2
     assert summary["collision_roles"] == ["ego", "cut_in"]
+
+
+def test_summary_scores_observed_lct_and_cutin_ttc(record, make_vehicle):
+    rec = record()
+    rec.merge_start_time_s = 0.0
+    rec.merge_completion_time_s = 2 / rec.simulation.physics_hz
+    rec.frames[-1].cutin = make_vehicle(67, speed=15)
+    summary = summarize(rec, WARNINGS)
+    assert summary["pairs"][1]["min_ttc_s"] == pytest.approx(1.0)
+    assert summary["lane_change_time_s"] == pytest.approx(2 / 30)
+    assert summary["lane_change_duration_s"] == pytest.approx(2 / 30)
+    assert summary["planned_lane_change_duration_s"] == 2
+    assert summary["summary_version"] == "web-lct-duration-v4"
+    robustness = summary["robustness"]
+    assert robustness["aggressiveness"] == 5
+    assert robustness["measured_level"] is None  # Duration is outside every band.
+    assert robustness["targets"] == {"ttc_upper_s": 2.0, "lct_upper_s": 2.6}
+    assert robustness["ttc_margin_s"] == pytest.approx(-1.0)
+    assert robustness["lct_margin_s"] == pytest.approx(2 / 30 - 2.6)
+    assert robustness["score_s"] == pytest.approx(-1.0)
+    assert not robustness["unavailable_reasons"]
+    other = summarize(rec, WARNINGS, aggressiveness=1)
+    assert other["robustness"]["measured_level"] == robustness["measured_level"]
+    assert other["robustness"]["aggressiveness"] == 1
+    assert other["robustness"]["targets"]["ttc_upper_s"] == 11.2
 
 
 def test_non_ego_collision_is_reported_as_non_target(record):

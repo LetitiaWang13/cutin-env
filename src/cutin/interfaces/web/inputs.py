@@ -10,7 +10,7 @@ from itertools import combinations
 from math import isfinite
 from typing import Any
 
-from cutin.config import CutInConfig, IDMConfig, SimulationConfig
+from cutin.config import CutInConfig, GenerationConfig, IDMConfig, SimulationConfig
 from cutin.core.scenario import InitialVehicleState, RoadConfig, ScenarioConfig
 
 # highway-env's default vehicle footprint; the adapter copies it into every frame.
@@ -20,6 +20,8 @@ POSITION_CLEARANCE_M = 0.1
 LANES = {"ego": 1, "front": 1, "cutin": 0}  # The fixed three-lane scene.
 MAX_DURATION_S = 60
 MAX_PHYSICS_HZ = 120
+MAX_ATTEMPTS = 300  # Each attempt is one full simulation, so the Web page caps them.
+MAX_TOP_K = 10
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,55 @@ class WarningConfig:
 
     gap_warning_m: float = 2.0
     ttc_warning_s: float = 1.5
+
+
+@dataclass(frozen=True)
+class SearchSettings:
+    """Aggressiveness request and the optimizer budget for one Web search."""
+
+    aggressiveness: int
+    top_k: int
+    max_attempts: int
+    n_initial: int
+    optimizer_seed: int | None
+
+
+def default_search() -> SearchSettings:
+    generation = GenerationConfig()
+    return SearchSettings(
+        generation.aggressiveness,
+        generation.top_k,
+        generation.max_attempts,
+        generation.n_initial,
+        generation.optimizer_seed,
+    )
+
+
+def search_info() -> dict[str, Any]:
+    """Level bands and optimizer ranges for the page; read from the framework."""
+    from cutin.generation.optim.translators.aggressiveness import LEVELS
+
+    info: dict[str, Any] = {
+        **asdict(default_search()),
+        "max_attempts_limit": MAX_ATTEMPTS,
+        "top_k_limit": MAX_TOP_K,
+        "levels": [asdict(level) for level in LEVELS],
+        "available": True,
+        "parameters": [],
+    }
+    try:  # The optimizer needs the optional "bo" extra (scikit-learn, SciPy).
+        from cutin.generation.optim.optimizers.bo.optimizer import (
+            DEFAULT_BOUNDS,
+            PARAMETER_NAMES,
+        )
+    except ImportError:
+        info["available"] = False
+    else:
+        info["parameters"] = [
+            {"name": name, "low": low, "high": high}
+            for name, (low, high) in zip(PARAMETER_NAMES, DEFAULT_BOUNDS, strict=True)
+        ]
+    return info
 
 
 def default_scenario() -> ScenarioConfig:
@@ -58,6 +109,7 @@ def defaults() -> dict[str, Any]:
         "scenario": asdict(default_scenario()),
         "simulation": asdict(default_simulation()),
         "evaluation": asdict(WarningConfig()),
+        "search": search_info(),
         "vehicle": {"length_m": VEHICLE_LENGTH_M, "width_m": VEHICLE_WIDTH_M},
     }
 
@@ -201,3 +253,40 @@ def parse_warnings(data: Any) -> WarningConfig:
     for field in fields(WarningConfig):
         _number(f"evaluation.{field.name}", getattr(config, field.name), minimum=0)
     return config
+
+
+def parse_search(data: Any) -> SearchSettings:
+    settings = _build(SearchSettings, data, "search")
+    level = _number("aggressiveness", settings.aggressiveness, integer=True)
+    if level not in {1, 2, 3, 4, 5}:
+        raise ValueError("aggressiveness must be a level from 1 to 5")
+    top_k = _number("top_k", settings.top_k, minimum=1, integer=True)
+    attempts = _number("max_attempts", settings.max_attempts, minimum=1, integer=True)
+    initial = _number("n_initial", settings.n_initial, minimum=1, integer=True)
+    if top_k > MAX_TOP_K:
+        raise ValueError(f"top_k is limited to {MAX_TOP_K} scenarios")
+    if attempts > MAX_ATTEMPTS:
+        raise ValueError(f"web searches are limited to {MAX_ATTEMPTS} simulations")
+    seed = settings.optimizer_seed
+    if seed is not None:
+        seed = _number("optimizer_seed", seed, minimum=0, integer=True)
+    return SearchSettings(level, top_k, attempts, initial, seed)
+
+
+def check_search_space(base: ScenarioConfig) -> None:
+    """Fail early if the optimizer cannot run or could place the cut-in off the road."""
+    try:
+        from cutin.generation.optim.optimizers.bo.optimizer import DEFAULT_BOUNDS
+    except ImportError as error:
+        raise ValueError(
+            "the optimizer needs scikit-learn and SciPy: run 'uv sync --extra bo'"
+        ) from error
+    farthest = base.ego.x_m + DEFAULT_BOUNDS[3][1]
+    limit = base.road.length_m - VEHICLE_LENGTH_M / 2
+    if farthest > limit:
+        raise ValueError(
+            f"the road is too short: the optimizer may place the cut-in car up to "
+            f"{DEFAULT_BOUNDS[3][1]:g} m ahead of ego (x up to {farthest:.1f} m), "
+            f"but the road allows at most {limit:.1f} m. Move ego back or lengthen "
+            "the road."
+        )

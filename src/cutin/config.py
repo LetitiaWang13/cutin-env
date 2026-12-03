@@ -1,11 +1,27 @@
 """Controller/execution settings and the remaining user-facing config sections."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
+from math import isfinite
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from cutin.core.scenario import ScenarioConfig
 
 
 @dataclass
 class GenerationConfig:
-    """Generator choice, fixed conditions, aggressiveness, and optimizer settings."""
+    """Fixed scenario, aggressiveness, and settings for bounded BO search."""
+
+    aggressiveness: int = 5
+    base_scenario: ScenarioConfig | None = None
+    max_attempts: int = 100
+    # How many target-level scenarios to keep. Independent of max_attempts.
+    top_k: int = 5
+    n_initial: int = 30
+    optimizer_seed: int | None = 17
+    bounds: tuple[tuple[float, float], ...] | None = None
 
 
 @dataclass
@@ -48,18 +64,18 @@ class IDMConfig:
 class CutInConfig:
     """Constant-speed preparation and a timed lateral reference on a straight road.
 
-    target_gap_m is the cut-in rear bumper minus ego's front bumper at merge
-    initiation. Initial position/speed belong to the vehicle, not this config.
+    target_gap_m is the upper threshold for the positive gap from ego's front
+    bumper to the cut-in rear bumper. Initial position/speed belong to the vehicle.
     Actual completion is observed, not guaranteed by lane_change_duration_s.
     """
 
-    # Requested longitudinal bumper gap at merge start; positive is ahead of ego.
+    # Upper threshold for the positive bumper gap at merge initiation.
     target_gap_m: float
-    # Planned lateral-reference duration in seconds, not the measured actual LCT.
+    # Planned lateral-reference duration in seconds.
     lane_change_duration_s: float
     # Time from episode start before preparation can begin; keep lane/speed until then.
     warmup_s: float = 2.0
-    # Gap-error tolerance in metres for triggering MERGE; crossing also triggers it.
+    # Allow the bumper gap to exceed the merge threshold by this many metres.
     trigger_tolerance_m: float = 0.1
     # Maximum lateral distance from the destination lane centre for completion, in m.
     completion_position_tolerance_m: float = 0.2
@@ -70,9 +86,31 @@ class CutInConfig:
     follow: IDMConfig = field(default_factory=IDMConfig)
 
 
+@dataclass(frozen=True)
+class RobustnessTargets:
+    """Upper limits for ego–cut-in TTC and observed lane-change duration.
+
+    `lct_upper_s` bounds the actual LCT, completion minus merge start. It is not
+    a limit on the time from episode start until the merge begins.
+    """
+
+    ttc_upper_s: float
+    lct_upper_s: float
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("ttc_upper_s", self.ttc_upper_s),
+            ("lct_upper_s", self.lct_upper_s),
+        ):
+            if isinstance(value, bool) or not isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+
+
 @dataclass
 class EvaluationConfig:
-    """Requested metrics and their evaluation parameters."""
+    """Optional targets for scoring the measured trajectory."""
+
+    robustness_targets: RobustnessTargets | None = None
 
 
 @dataclass
