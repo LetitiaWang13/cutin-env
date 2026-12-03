@@ -1,4 +1,4 @@
-"""Search with BO, then keep up to top_k scenarios from the requested level."""
+"""Search with BO and keep up to top_k scenarios meeting the requested limits."""
 
 from dataclasses import dataclass, replace
 from math import isfinite
@@ -9,7 +9,6 @@ from cutin.evaluation.evaluator import EvaluationResult, Evaluator
 from cutin.generation.interface import GenerationResult, Generator
 from cutin.generation.optim.translators.aggressiveness import (
     AggressivenessTranslator,
-    matching_loss,
     measured_level,
     require_level,
 )
@@ -23,12 +22,17 @@ class SearchAttempt:
     record: ScenarioRecord
     evaluation: EvaluationResult
     measured_level: int | None
-    matching_loss: float | None
 
     @property
-    def loss(self) -> float | None:
-        score = self.matching_loss
+    def score_s(self) -> float | None:
+        robustness = self.evaluation.robustness
+        score = robustness.score_s if robustness is not None else None
         return score if score is not None and isfinite(score) else None
+
+    @property
+    def meets_target(self) -> bool:
+        score = self.score_s
+        return score is not None and score < 0
 
 
 @dataclass(frozen=True)
@@ -42,17 +46,17 @@ class SearchReport:
 
     @property
     def scored(self) -> list[SearchAttempt]:
-        """Attempts with a finite matching loss, from lowest loss to highest."""
+        """Attempts with a finite robustness score, ordered from lowest to highest."""
         ranked = [
             (score, attempt)
             for attempt in self.attempts
-            if (score := attempt.loss) is not None
+            if (score := attempt.score_s) is not None
         ]
         return [attempt for _, attempt in sorted(ranked, key=lambda item: item[0])]
 
     @property
     def unscored(self) -> list[SearchAttempt]:
-        return [attempt for attempt in self.attempts if attempt.loss is None]
+        return [attempt for attempt in self.attempts if attempt.score_s is None]
 
     @property
     def collisions(self) -> list[SearchAttempt]:
@@ -72,29 +76,20 @@ class SearchReport:
 
     @property
     def selection(self) -> GenerationResult:
-        """Up to top_k unique non-collision attempts in the requested level."""
+        """Up to top_k unique non-collision attempts meeting the requested limits."""
         best: dict[tuple[float, float, float, float], SearchAttempt] = {}
-        for attempt in self.attempts:
-            if attempt.evaluation.collision or attempt.loss is None:
-                continue
-            if attempt.measured_level != self.requested_level:
-                continue
-            key = _search_key(attempt.record)
-            current = best.get(key)
-            if current is None or (attempt.loss, attempt.number) < (
-                current.loss,
-                current.number,
-            ):
-                best[key] = attempt
-        ordered = sorted(best.values(), key=lambda item: (item.loss, item.number))
-        kept = ordered[: self.top_k]
+        for attempt in self.scored:
+            if not attempt.meets_target:
+                break
+            if not attempt.evaluation.collision:
+                best.setdefault(_search_key(attempt.record), attempt)
+        kept = list(best.values())[: self.top_k]
         found = len(kept)
         note = None
         if found < self.top_k:
             note = (
-                f"Found {found} scenarios in aggressiveness level "
-                f"{self.requested_level}; requested {self.top_k}. "
-                "No scenarios from other levels were added."
+                f"Found {found} scenarios meeting the Ag {self.requested_level} "
+                f"limits. Requested {self.top_k}."
             )
         return GenerationResult(
             tuple(attempt.record for attempt in kept),
@@ -118,11 +113,11 @@ def _search_key(record: ScenarioRecord) -> tuple[float, float, float, float]:
 
 class OptimGenerator(Generator):
     def run(self) -> GenerationResult:
-        """Return at most top_k scenarios whose measured level is the request."""
+        """Return at most top_k scenarios meeting the requested limits."""
         return self.search().selection
 
     def search(self) -> SearchReport:
-        """Run BO on matching loss and retain every attempt, including misses."""
+        """Run BO on signed robustness and retain every attempt."""
         generation = self.config.generation
         base = generation.base_scenario
         if base is None:
@@ -178,14 +173,14 @@ class OptimGenerator(Generator):
                 record,
                 evaluation,
                 measured_level(ttc_s, lct_s),
-                matching_loss(ttc_s, lct_s, level),
             )
             attempts.append(attempt)
             # Collisions stay in the report. They train BO only when both
             # measurements exist. They are not eligible for the returned list.
-            if attempt.loss is None:
+            score = attempt.score_s
+            if score is None:
                 optimizer.discard()
             else:
-                optimizer.update(parameters, attempt.loss)
+                optimizer.update(parameters, score)
 
         return SearchReport(targets, tuple(attempts), level, generation.top_k)

@@ -32,6 +32,7 @@ def test_defaults_describe_levels_and_optimizer_ranges(defaults):
     search = defaults["search"]
     assert [level["level"] for level in search["levels"]] == [1, 2, 3, 4, 5]
     assert search["aggressiveness"] == 5 and search["top_k"] == 5
+    assert search["levels"][-1] == {"level": 5, "ttc_upper_s": 2.0, "lct_upper_s": 2.2}
     assert search["max_attempts"] == 100 and search["n_initial"] == 30
     if search["available"]:
         assert [p["name"] for p in search["parameters"]] == [
@@ -50,8 +51,8 @@ def test_search_saves_top_k_in_requested_level(
     job = wait_for_job(web, json.loads(content)["id"])
     assert job["state"] == "done" and job["completed"] == 8 and job["total"] == 8
     assert job["in_level"] == 4 and job["levels"] == {"1": 4, "3": 4}
-    assert job["best_loss"] == pytest.approx(0.1)
-    # Only even attempts are in level 3; the two lowest losses are kept, best first.
+    assert job["best_score_s"] == pytest.approx(-0.8)
+    # Only even attempts meet Ag 3. Keep the two lowest scores, best first.
     assert [(r["rank"], r["attempt"]) for r in job["results"]] == [(1, 2), (2, 4)]
     assert fake_search.requests[0].settings.aggressiveness == 3
     first = job["results"][0]["id"]
@@ -63,6 +64,12 @@ def test_search_saves_top_k_in_requested_level(
     assert search["rank"] == 1 and search["attempt"] == 2 and search["kept"] == 2
     assert search["parameters"]["cutin_offset_m"] == pytest.approx(2)
     assert saved["metrics"]["robustness"]["aggressiveness"] == 3
+    assert saved["metrics"]["robustness"]["targets"] == {
+        "ttc_upper_s": 4.9,
+        "lct_upper_s": 3.8,
+    }
+    assert search["score_s"] == pytest.approx(-0.8)
+    assert saved["metrics"]["robustness"]["score_s"] == search["score_s"]
 
 
 def test_search_with_too_few_matches_reports_note(web, defaults, http, wait_for_job):
@@ -71,7 +78,7 @@ def test_search_with_too_few_matches_reports_note(web, defaults, http, wait_for_
         web, json.loads(http(web, "POST", "/api/optimize", body)[1])["id"]
     )
     assert len(job["results"]) == 4
-    assert "Found 4 scenarios in aggressiveness level 3; requested 10" in job["note"]
+    assert "Found 4 scenarios meeting the Ag 3 limits. Requested 10." in job["note"]
 
 
 def test_search_is_validated_before_starting(web, defaults, http, fake_search):

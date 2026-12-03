@@ -8,7 +8,6 @@ from cutin.evaluation.evaluator import Evaluator
 from cutin.evaluation.metrics.ttc import observe_pair as observe_pair
 from cutin.generation.optim.translators.aggressiveness import (
     AggressivenessTranslator,
-    matching_loss,
     measured_level,
 )
 
@@ -42,7 +41,6 @@ def summarize(
     ttc_s = result.pairs[1].min_ttc_s
     lct_s = result.lane_change_time_s
     observed_level = measured_level(ttc_s, lct_s)
-    loss = matching_loss(ttc_s, lct_s, level)
     robustness = result.robustness
     if record.termination_reason == "collision":
         status = "complete" if result.ego_collision else "non_target_collision"
@@ -73,7 +71,6 @@ def summarize(
             {
                 "aggressiveness": level,
                 "measured_level": observed_level,
-                "matching_loss": loss,
                 "targets": asdict(targets),
                 **asdict(robustness),
             }
@@ -95,5 +92,5 @@ def summarize(
             "merge_start_time_s": record.merge_start_time_s,
             "merge_completion_time_s": record.merge_completion_time_s,
         },
-        "summary_version": "web-lct-duration-v4",
+        "summary_version": "web-lct-onset-v5",
     }

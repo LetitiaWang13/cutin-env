@@ -12,7 +12,10 @@ from cutin.config import EvaluationConfig
 from cutin.core.record import Frame, ScenarioRecord, VehicleState
 from cutin.evaluation.evaluator import Evaluator
 from cutin.generation.optim.optim_generator import SearchAttempt, SearchReport
-from cutin.generation.optim.translators.aggressiveness import AggressivenessTranslator
+from cutin.generation.optim.translators.aggressiveness import (
+    AggressivenessTranslator,
+    measured_level,
+)
 from cutin.interfaces.web.search import Cancelled
 from cutin.interfaces.web.server import WebServer
 
@@ -80,12 +83,18 @@ class FakeSearch:
                 cutin=replace(base.cutin, x_m=base.ego.x_m + number, speed_mps=20.0),
             )
             record = _record(scenario, request.simulation)
+            ttc = 4.0 + number / 20 if number % 2 == 0 else 9.0
+            last = record.frames[-1]
+            last.cutin = _vehicle(last.ego.x_m + 5 + 5 * ttc, speed=20)
+            record.merge_start_time_s = 0.0
+            record.merge_completion_time_s = (
+                len(record.frames) - 1
+            ) / request.simulation.physics_hz
             evaluation = evaluator.evaluate(record)
-            # Even attempts land in the requested level, odd ones in level 1.
-            measured = level if number % 2 == 0 else 1
-            attempts.append(
-                SearchAttempt(number, record, evaluation, measured, number / 10)
+            measured = measured_level(
+                evaluation.pairs[1].min_ttc_s, evaluation.lane_change_time_s
             )
+            attempts.append(SearchAttempt(number, record, evaluation, measured))
             progress(attempts)
             if self.gate is not None and number == 1:
                 deadline = time.monotonic() + 5

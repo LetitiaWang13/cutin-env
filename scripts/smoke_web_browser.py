@@ -15,18 +15,20 @@ from playwright.sync_api import expect, sync_playwright
 from cutin.config import EvaluationConfig
 from cutin.evaluation.evaluator import Evaluator
 from cutin.generation.optim.optim_generator import SearchAttempt, SearchReport
-from cutin.generation.optim.translators.aggressiveness import AggressivenessTranslator
+from cutin.generation.optim.translators.aggressiveness import (
+    AggressivenessTranslator,
+    measured_level,
+)
 from cutin.interfaces.web.search import Cancelled
 from cutin.interfaces.web.server import WebServer
 from cutin.simulation.adapters.highway_env.adapter import HighwayEnvAdapter
 
-# (merge duration s, trigger gap m, cut-in speed m/s, start offset m)
-CANDIDATES = ((2.5, 15.0, 20.0, 30.0), (3.0, 12.0, 18.0, 25.0), (2.0, 10.0, 21.0, 35.0))
+# (trigger gap m, initial speed difference m/s)
+CANDIDATES = ((6.0, 4.0), (8.0, 5.0), (10.0, 5.0))
 
 
 def smoke_search(request, progress, cancelled):
-    """Slow, deterministic stand-in for the optimizer: real simulations of fixed
-    candidates, all labelled level 5, so the page flow does not depend on BO luck."""
+    """Use deterministic close cut-ins to exercise saving and replay."""
     settings, base = request.settings, request.base
     targets = AggressivenessTranslator().translate(settings.aggressiveness)
     evaluator = Evaluator(EvaluationConfig(robustness_targets=targets))
@@ -35,20 +37,25 @@ def smoke_search(request, progress, cancelled):
     for number in range(1, settings.max_attempts + 1):
         if cancelled():
             raise Cancelled
-        duration, gap, speed, offset = CANDIDATES[(number - 1) % len(CANDIDATES)]
+        gap, closing_speed = CANDIDATES[(number - 1) % len(CANDIDATES)]
+        offset = gap + 5 + 2 * closing_speed - 1
+        if settings.aggressiveness == 3:  # Exercise the no-results state.
+            offset, closing_speed = 38, -5
         scenario = replace(
             base,
             cutin=replace(
-                base.cutin, x_m=base.ego.x_m + offset + number, speed_mps=speed
+                base.cutin,
+                x_m=base.ego.x_m + offset,
+                speed_mps=base.ego.speed_mps - closing_speed,
             ),
             cutin_controller=replace(
-                base.cutin_controller, target_gap_m=gap, lane_change_duration_s=duration
+                base.cutin_controller, target_gap_m=gap, lane_change_duration_s=1.6
             ),
         )
         record = adapter.run(scenario)
-        attempts.append(
-            SearchAttempt(number, record, evaluator.evaluate(record), 5, number * 0.5)
-        )
+        result = evaluator.evaluate(record)
+        level = measured_level(result.pairs[1].min_ttc_s, result.lane_change_time_s)
+        attempts.append(SearchAttempt(number, record, result, level))
         progress(attempts)
         time.sleep(0.15)
     return SearchReport(
@@ -125,7 +132,7 @@ with TemporaryDirectory() as directory:
             expect(page.locator('input[name=level][value="5"]')).to_be_checked()
             expect(page.locator("#level-hint")).to_contain_text("under 2 s")
             page.locator('input[name=level][value="3"]').check()
-            expect(page.locator("#level-hint")).to_contain_text("3–4.9 s")
+            expect(page.locator("#level-hint")).to_contain_text("under 4.9 s")
             expect(page.locator("#search-ranges")).to_contain_text(
                 "start offset ahead of ego 0–40 m"
             )
@@ -144,13 +151,13 @@ with TemporaryDirectory() as directory:
             expect(page.locator("#status")).to_contain_text("Loaded", timeout=60000)
             expect(page.locator("#progress-box")).to_be_hidden()
             expect(page.locator("#run-feedback")).to_contain_text("Kept 2 of 2")
-            expect(page.locator("#run-feedback")).to_contain_text("level 5")
+            expect(page.locator("#run-feedback")).to_contain_text("Ag 5 limits")
             expect(page.locator("#saved option:checked")).to_have_text(
                 "Input 1 · result 1"
             )
             assert page.locator("#saved option").count() == 2
             expect(page.locator("#result-detail")).to_contain_text(
-                "Optimizer result 1 of 2 (level 5) · simulation 1 of 6"
+                "Optimizer result 1 of 2 (target Ag 5) · simulation 1 of 6"
             )
             expect(page.locator("#run-name")).to_have_value("Input 2")
             page.get_by_role("button", name="Go to loaded replay").click()
@@ -179,7 +186,7 @@ with TemporaryDirectory() as directory:
             expect(page.locator("#fig-score")).to_have_text(f"{score:.3f} s")
             expect(page.locator("#fig-score-label")).to_have_text("Robustness score")
             expect(page.locator("#fig-ttc-note")).to_contain_text("limit under 2 s")
-            expect(page.locator("#fig-lct-note")).to_contain_text("limit under 2.6 s")
+            expect(page.locator("#fig-lct-note")).to_contain_text("limit under 2.2 s")
             assert page.locator("#pairs, #metrics, #assessment").count() == 0
             page.get_by_role("button", name="Reset to defaults").click()
             expect(front).to_have_value("170")
@@ -193,9 +200,9 @@ with TemporaryDirectory() as directory:
             page.get_by_label("Random starts").fill("1")
             page.get_by_role("button", name="Optimize and save").click()
             expect(page.locator("#run-feedback")).to_contain_text(
-                "No collision-free scenario in level 3", timeout=60000
+                "No collision-free scenario met the Ag 3 limits", timeout=60000
             )
-            expect(page.locator("#run-feedback")).to_contain_text("level 5: 3")
+            expect(page.locator("#run-feedback")).to_contain_text("unclassified: 3")
             assert page.locator("#saved option").count() == 2
             assert not list(Path(directory).glob("*-Input 2-*"))
             # Cancel stops the job and saves nothing.

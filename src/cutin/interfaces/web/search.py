@@ -2,7 +2,7 @@
 
 `run_search` repeats the loop of `OptimGenerator.search()` so the page can show
 progress and cancel. Proposal, scoring and selection come from the framework:
-`BOOptimizer`, `measured_level`, `matching_loss`, `SearchAttempt` and
+`BOOptimizer`, `measured_level`, `SearchAttempt` and
 `SearchReport.selection`. The page only adds progress, cancelling and saving.
 """
 
@@ -20,7 +20,6 @@ from cutin.evaluation.evaluator import Evaluator
 from cutin.generation.optim.optim_generator import SearchAttempt, SearchReport
 from cutin.generation.optim.translators.aggressiveness import (
     AggressivenessTranslator,
-    matching_loss,
     measured_level,
 )
 from cutin.interfaces.web import storage
@@ -44,7 +43,7 @@ class SearchRequest:
 def run_search(
     request: SearchRequest, progress: Progress, cancelled: Callable[[], bool]
 ) -> SearchReport:
-    """Default searcher: BO on the matching loss, one simulation per proposal."""
+    """Run BO on signed robustness, one simulation per proposal."""
     settings = request.settings
     level = settings.aggressiveness
     targets = AggressivenessTranslator().translate(level)
@@ -87,13 +86,13 @@ def run_search(
             record,
             evaluation,
             measured_level(ttc_s, lct_s),
-            matching_loss(ttc_s, lct_s, level),
         )
         attempts.append(attempt)
-        if attempt.loss is None:
+        score = attempt.score_s
+        if score is None:
             optimizer.discard()
         else:
-            optimizer.update(parameters, attempt.loss)
+            optimizer.update(parameters, score)
         progress(attempts)
     return SearchReport(targets, tuple(attempts), level, settings.top_k)
 
@@ -111,7 +110,7 @@ class SearchJob:
     on_finish: Callable[[], None]
     state: str = "running"
     completed: int = 0
-    best_loss: float | None = None
+    best_score_s: float | None = None
     in_level: int = 0
     collisions: int = 0
     unscored: int = 0
@@ -140,7 +139,7 @@ class SearchJob:
                 "total": settings.max_attempts,
                 "requested_level": settings.aggressiveness,
                 "top_k": settings.top_k,
-                "best_loss": self.best_loss,
+                "best_score_s": self.best_score_s,
                 "in_level": self.in_level,
                 "collisions": self.collisions,
                 "unscored": self.unscored,
@@ -151,21 +150,19 @@ class SearchJob:
             }
 
     def _progress(self, attempts: list[SearchAttempt]) -> None:
-        level = self.request.settings.aggressiveness
         counts = Counter(
             "none" if a.measured_level is None else str(a.measured_level)
             for a in attempts
         )
-        losses = [a.loss for a in attempts if a.loss is not None]
+        scores = [score for a in attempts if (score := a.score_s) is not None]
         with self._lock:
             self.completed = len(attempts)
-            self.best_loss = min(losses) if losses else None
+            self.best_score_s = min(scores) if scores else None
             self.levels = dict(counts)
             self.collisions = sum(a.evaluation.collision for a in attempts)
-            self.unscored = len(attempts) - len(losses)
+            self.unscored = len(attempts) - len(scores)
             self.in_level = sum(
-                a.measured_level == level and not a.evaluation.collision
-                for a in attempts
+                a.meets_target and not a.evaluation.collision for a in attempts
             )
 
     def _work(self) -> None:
@@ -201,7 +198,7 @@ class SearchJob:
                 "kept": len(selection.records),
                 "attempt": attempt.number,
                 "attempts": len(report.attempts),
-                "matching_loss": attempt.loss,
+                "score_s": attempt.score_s,
                 "requested_level": report.requested_level,
                 "parameters": {
                     "lane_change_duration_s": (
@@ -219,7 +216,7 @@ class SearchJob:
                     "id": identifier,
                     "rank": rank,
                     "attempt": attempt.number,
-                    "loss": attempt.loss,
+                    "score_s": attempt.score_s,
                 }
             )
         with self._lock:

@@ -47,22 +47,23 @@ def test_summary_scores_observed_lct_and_cutin_ttc(record, make_vehicle):
     rec.frames[-1].cutin = make_vehicle(67, speed=15)
     summary = summarize(rec, WARNINGS)
     assert summary["pairs"][1]["min_ttc_s"] == pytest.approx(1.0)
-    assert summary["lane_change_time_s"] == pytest.approx(2 / 30)
+    assert summary["lane_change_time_s"] == 0.0
     assert summary["lane_change_duration_s"] == pytest.approx(2 / 30)
     assert summary["planned_lane_change_duration_s"] == 2
-    assert summary["summary_version"] == "web-lct-duration-v4"
+    assert summary["summary_version"] == "web-lct-onset-v5"
     robustness = summary["robustness"]
     assert robustness["aggressiveness"] == 5
-    assert robustness["measured_level"] is None  # Duration is outside every band.
-    assert robustness["targets"] == {"ttc_upper_s": 2.0, "lct_upper_s": 2.6}
+    assert robustness["measured_level"] == 5
+    assert robustness["targets"] == {"ttc_upper_s": 2.0, "lct_upper_s": 2.2}
     assert robustness["ttc_margin_s"] == pytest.approx(-1.0)
-    assert robustness["lct_margin_s"] == pytest.approx(2 / 30 - 2.6)
+    assert robustness["lct_margin_s"] == pytest.approx(-2.2)
     assert robustness["score_s"] == pytest.approx(-1.0)
     assert not robustness["unavailable_reasons"]
     other = summarize(rec, WARNINGS, aggressiveness=1)
     assert other["robustness"]["measured_level"] == robustness["measured_level"]
     assert other["robustness"]["aggressiveness"] == 1
-    assert other["robustness"]["targets"]["ttc_upper_s"] == 11.2
+    assert other["robustness"]["targets"] == {"ttc_upper_s": 11.2, "lct_upper_s": 5.2}
+    assert other["robustness"]["score_s"] == -5.2
 
 
 def test_non_ego_collision_is_reported_as_non_target(record):

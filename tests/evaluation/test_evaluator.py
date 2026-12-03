@@ -52,7 +52,7 @@ def test_evaluation_reports_pair_minima_and_first_ticks(record):
         ),
     )
     assert result.merge_start_time_s == 1.0
-    assert result.lane_change_time_s is None
+    assert result.lane_change_time_s == 1.0
     assert result.lane_change_duration_s is None
     assert not result.collision
     assert not result.ego_collision
@@ -103,19 +103,19 @@ def test_ttc_counts_the_first_exclusion_reason_for_each_frame(record):
     assert not result.collision
 
 
-def test_lct_is_completion_minus_start(record):
+def test_lct_is_start_and_duration_uses_both_events(record):
     follow = replace(record.frames[-1], cutin_phase="follow")
     completed = replace(
         record,
         frames=[*record.frames[:-1], follow],
-        merge_start_time_s=3.0,
-        merge_completion_time_s=6.0,
+        merge_start_time_s=0.0,
+        merge_completion_time_s=2.0,
     )
 
     result = Evaluator(EvaluationConfig()).evaluate(completed)
-    assert lct.compute(completed) == result.lane_change_time_s == 3.0
-    assert result.lane_change_duration_s == 3.0
-    assert result.merge_start_time_s == 3.0
+    assert lct.compute(completed) == result.lane_change_time_s == 0.0
+    assert result.lane_change_duration_s == 2.0
+    assert result.merge_start_time_s == 0.0
 
 
 @pytest.mark.parametrize(
@@ -221,18 +221,16 @@ def test_robustness_explains_missing_lct(record, start, completion, reason):
 
 
 @pytest.mark.parametrize("completion", [None, 0.5, float("nan")])
-def test_unfinished_lane_change_has_no_lct_and_is_not_scored(record, completion):
+def test_unfinished_lane_change_keeps_lct_and_is_scored(record, completion):
     replay = replace(record, merge_completion_time_s=completion)
     config = EvaluationConfig(RobustnessTargets(2.5, 2.0))
 
     result = Evaluator(config).evaluate(replay)
 
     assert result.merge_start_time_s == 1.0
-    assert result.lane_change_time_s is None
+    assert result.lane_change_time_s == 1.0
     assert result.lane_change_duration_s is None
-    assert result.robustness == robustness.RobustnessResult(
-        None, -0.5, None, ("merge_not_completed",)
-    )
+    assert result.robustness == robustness.RobustnessResult(-0.5, -0.5, -1.0)
 
 
 @pytest.mark.parametrize("invalid", [0.0, -1.0, float("inf"), float("nan")])

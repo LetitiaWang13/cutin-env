@@ -88,11 +88,7 @@ class CutInConfig:
 
 @dataclass(frozen=True)
 class RobustnessTargets:
-    """Upper limits for ego–cut-in TTC and observed lane-change duration.
-
-    `lct_upper_s` bounds the actual LCT, completion minus merge start. It is not
-    a limit on the time from episode start until the merge begins.
-    """
+    """Upper limits for ego–cut-in TTC and time from episode start to merge start."""
 
     ttc_upper_s: float
     lct_upper_s: float

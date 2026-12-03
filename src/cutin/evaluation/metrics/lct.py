@@ -1,4 +1,4 @@
-"""Observed lane-change onset and the actual lane-change time."""
+"""Observed lane-change onset and duration."""
 
 from dataclasses import dataclass
 from math import isfinite
@@ -9,7 +9,7 @@ from cutin.core.record import ScenarioRecord
 
 @dataclass(frozen=True)
 class LaneChangeMeasurement:
-    """Onset is kept for the record. Only `duration_s` is the actual LCT."""
+    """LCT is the start time relative to the beginning of the episode."""
 
     start_time_s: float | None
     duration_s: float | None
@@ -17,18 +17,13 @@ class LaneChangeMeasurement:
         Literal[
             "merge_not_started",
             "invalid_merge_start_time",
-            "merge_not_completed",
         ]
         | None
     ) = None
 
 
 def observe(record: ScenarioRecord) -> LaneChangeMeasurement:
-    """Measure onset from episode zero and LCT as completion minus onset.
-
-    A maneuver that never finishes has LCT `None` and a reason. The missing
-    duration is not replaced with zero or with the onset time.
-    """
+    """Measure onset and include duration when a valid completion is recorded."""
     start = record.merge_start_time_s
     completion = record.merge_completion_time_s
     if start is None and completion is None:
@@ -36,10 +31,10 @@ def observe(record: ScenarioRecord) -> LaneChangeMeasurement:
     if start is None or not isfinite(start) or start < 0:
         return LaneChangeMeasurement(None, None, "invalid_merge_start_time")
     if completion is None or not isfinite(completion) or completion <= start:
-        return LaneChangeMeasurement(start, None, "merge_not_completed")
+        return LaneChangeMeasurement(start, None)
     return LaneChangeMeasurement(start, completion - start)
 
 
 def compute(record: ScenarioRecord) -> float | None:
-    """Return the actual LCT: observed completion time minus merge start."""
-    return observe(record).duration_s
+    """Return elapsed time from simulation start to the observed merge start."""
+    return observe(record).start_time_s
