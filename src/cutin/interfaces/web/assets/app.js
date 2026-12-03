@@ -41,33 +41,84 @@ export function initialPositionIssues(scenario, vehicle, clearance = 0.1) {
 export function quantity(value, unit) {
   return value === null ? 'n/a' : `${value.toFixed(3)} ${unit}`;
 }
-export function robustnessText(metrics) {
-  const {cut_in, lane_change_time_s, lane_change_duration_s, planned_lane_change_duration_s, robustness, summary_version} = metrics;
-  const durationLct = summary_version === 'web-lct-duration-v4';
-  const onsetLct = summary_version === 'web-longitudinal-v3';
-  let timing;
-  if (durationLct) {
-    timing = `LCT: ${quantity(lane_change_time_s ?? null, 's')} · Planned reference: ${quantity(planned_lane_change_duration_s ?? null, 's')} · Merge start: ${quantity(cut_in?.merge_start_time_s ?? null, 's')}`;
-  } else if (onsetLct) {
-    timing = `LCT (merge start): ${quantity(lane_change_time_s ?? null, 's')} · Merge duration: ${quantity(lane_change_duration_s ?? null, 's')}`;
+export function randomSeed(random = Math.random) {
+  return Math.floor(random() * 1000000);  // 0..999999: a whole number the form accepts.
+}
+const REASONS = {
+  no_valid_cutin_ttc: 'no valid TTC (the cars never closed in)',
+  merge_not_started: 'the merge never started',
+  merge_not_completed: 'the merge did not finish',
+  invalid_merge_start_time: 'invalid merge start time',
+  lct_unavailable: 'no lane-change time',
+};
+const reasonText = reasons => (reasons || []).map(reason => REASONS[reason] || reason.replaceAll('_', ' '));
+export function figures(metrics) {
+  // The three headline numbers of a run, each with the limit it is compared with.
+  const {pairs, lane_change_time_s, lane_change_duration_s, planned_lane_change_duration_s, robustness, summary_version, cut_in} = metrics;
+  const current = summary_version === 'web-lct-duration-v4';
+  const cutin = (pairs || []).find(pair => pair.other_role === 'cut_in');
+  const reasons = reasonText(robustness?.unavailable_reasons);
+  const targets = robustness?.targets;
+  const margin = value => value === null || value === undefined ? '' : ` · margin ${value >= 0 ? '+' : ''}${value.toFixed(2)} s`;
+  const unavailable = key => reasons.find(text => key.test(text));
+  let lct = lane_change_time_s ?? null, lctLabel = 'LCT', lctNote;
+  if (!current) {  // Older summaries stored the merge start (or a duration) under other names.
+    lctLabel = summary_version === 'web-longitudinal-v3' ? 'LCT (merge start, legacy)' : 'LCT (legacy)';
+    const start = cut_in?.merge_start_time_s ?? null, end = cut_in?.merge_completion_time_s ?? null;
+    if (summary_version !== 'web-longitudinal-v3' && lct === null && Number.isFinite(start) && Number.isFinite(end) && end > start) lct = end - start;
+    lctNote = summary_version === 'web-longitudinal-v3' ? `Merge duration ${quantity(lane_change_duration_s ?? null, 's')}` : 'Saved before the current scoring';
+  } else if (lct === null) {
+    lctNote = unavailable(/merge/i) || 'no lane-change time';
   } else {
-    const start = cut_in?.merge_start_time_s;
-    let duration = lane_change_time_s;
-    const completion = cut_in?.merge_completion_time_s;
-    if (duration === undefined && Number.isFinite(start) && Number.isFinite(completion) && completion > start) {
-      duration = completion - start;
-    }
-    timing = `LCT (merge start): ${quantity(start ?? null, 's')} · Merge duration: ${quantity(duration ?? null, 's')}`;
+    lctNote = `${targets ? `limit under ${targets.lct_upper_s} s${margin(robustness.lct_margin_s)} · ` : ''}planned ${quantity(planned_lane_change_duration_s ?? null, 's')}`;
   }
-  if (!robustness) return `${timing} · Robustness score: not scored`;
-  const score = quantity(robustness.score_s, 's');
-  const reasons = (robustness.unavailable_reasons || []).map(reason => reason.replaceAll('_', ' '));
-  const detail = reasons.length ? ` — ${reasons.join(', ')}` : '';
-  const label = durationLct || onsetLct ? 'Robustness score' : 'Legacy duration-based robustness score';
-  const measured = durationLct
-    ? ` · Measured level: ${robustness.measured_level == null ? 'n/a' : robustness.measured_level}`
-    : '';
-  return `${timing}${measured} · ${label} (Ag ${robustness.aggressiveness}): ${score}${detail}`;
+  const ttc = cutin?.min_ttc_s ?? null;
+  const ttcNote = ttc === null ? (unavailable(/TTC/) || 'no valid TTC') : (targets ? `limit under ${targets.ttc_upper_s} s${margin(robustness.ttc_margin_s)}` : '');
+  const score = robustness?.score_s ?? null;
+  let scoreNote;
+  if (!robustness) scoreNote = 'not scored';
+  else if (score === null) scoreNote = reasons.length ? reasons.join(', ') : 'not available';
+  else scoreNote = `${score < 0 ? 'inside both limits' : 'outside a limit'} · level ${robustness.aggressiveness}${robustness.measured_level == null ? '' : `, measured ${robustness.measured_level}`}`;
+  return {
+    ttc: {value: quantity(ttc, 's'), note: ttcNote},
+    lct: {label: lctLabel, value: quantity(lct, 's'), note: lctNote},
+    score: {label: current || !robustness ? 'Robustness score' : 'Legacy robustness score', value: robustness ? quantity(score, 's') : 'n/a', note: scoreNote},
+  };
+}
+export function detailText(metrics, termination) {
+  const parts = [`Termination: ${termination}`, `ego collision: ${metrics.ego_collision ? 'yes' : 'no'}`];
+  if (metrics.ttc_warning || metrics.gap_warning) parts.push(`warning: ${[metrics.gap_warning && 'gap', metrics.ttc_warning && 'TTC'].filter(Boolean).join(' and ')}`);
+  const search = searchText(metrics);
+  if (search) parts.push(search);
+  return parts.join(' · ');
+}
+export function levelText(level, levels) {
+  const band = levels?.find(item => item.level === level);
+  if (!band) return '';
+  const ttc = band.ttc_lower_s > 0 ? `${band.ttc_lower_s}–${band.ttc_upper_s} s` : `under ${band.ttc_upper_s} s`;
+  return `Level ${level} looks for a cut-in minimum time-to-collision of ${ttc} and a lane-change time of ${band.lct_lower_s}–${band.lct_upper_s} s. Level 1 is the mildest, level 5 the most aggressive.`;
+}
+export function rangesText(parameters) {
+  if (!parameters?.length) return '';
+  const names = {lane_change_duration_s: ['merge duration', 's'], target_gap_m: ['merge trigger gap', 'm'], initial_speed_mps: ['cut-in speed', 'm/s'], initial_relative_distance_m: ['start offset ahead of ego', 'm']};
+  const parts = parameters.map(item => { const [text, unit] = names[item.name] || [item.name, '']; return `${text} ${item.low}–${item.high} ${unit}`; });
+  return `The optimizer chooses the cut-in car's ${parts.join(', ')}.`;
+}
+export function progressText(job) {
+  const best = job.best_loss === null ? 'no scored run yet' : `best loss ${job.best_loss.toFixed(2)}`;
+  return `Simulation ${job.completed} of ${job.total} · ${best} · ${job.in_level} in level ${job.requested_level} · ${job.collisions} collisions`;
+}
+export function levelSummary(job) {
+  const order = ['1', '2', '3', '4', '5', 'none'];
+  const parts = order.filter(key => job.levels?.[key]).map(key => `${key === 'none' ? 'unclassified' : `level ${key}`}: ${job.levels[key]}`);
+  return parts.length ? parts.join(', ') : 'no simulations finished';
+}
+export function searchText(metrics) {
+  const search = metrics?.search;
+  if (!search) return '';
+  const p = search.parameters;
+  const loss = search.matching_loss === null ? 'n/a' : search.matching_loss.toFixed(3);
+  return `Optimizer result ${search.rank} of ${search.kept} (level ${search.requested_level}) · simulation ${search.attempt} of ${search.attempts} · matching loss ${loss} · merge duration ${p.lane_change_duration_s.toFixed(2)} s · trigger gap ${p.target_gap_m.toFixed(1)} m · cut-in speed ${p.cutin_speed_mps.toFixed(1)} m/s · start offset ${p.cutin_offset_m.toFixed(1)} m`;
 }
 export function validateReplay(data) {
   // Takes the saved {record, metrics}; returns the internal replay {log, metrics, hz}.
@@ -98,18 +149,18 @@ async function start() {
     ['scenario.ego.speed_mps', 'Ego speed (m/s)', 0, 40, 'any'],
     ['scenario.front.x_m', 'Front x (m)', 0, null, 'any'],
     ['scenario.front.speed_mps', 'Front speed (m/s)', 0, 40, 'any'],
-    ['scenario.cutin.x_m', 'Cut-in x (m)', 0, null, 'any'],
-    ['scenario.cutin.speed_mps', 'Cut-in speed (m/s)', 0, 40, 'any'],
-    ['scenario.cutin_controller.target_gap_m', 'Merge gap threshold (m)', null, null, 'any'],
-    ['scenario.cutin_controller.lane_change_duration_s', 'Reference duration (s)', 0.01, null, 'any'],
-    ['scenario.cutin_controller.warmup_s', 'Warm-up (s)', 0, null, 'any'],
     ['simulation.physics_hz', 'Physics Hz', 1, 120, 1],
     ['simulation.controller_hz', 'Controller Hz', 1, 120, 1],
     ['evaluation.gap_warning_m', 'Gap warning (m)', 0, null, 'any'],
     ['evaluation.ttc_warning_s', 'TTC warning (s)', 0, null, 'any'],
+    ['search.top_k', 'Scenarios to keep', 1, 10, 1],
+    ['search.max_attempts', 'Simulations (max)', 1, 300, 1],
+    ['search.n_initial', 'Random starts', 1, 300, 1],
+    ['search.optimizer_seed', 'Optimizer seed', 0, null, 1],
   ];
+  const FORM_ROLES = ['ego', 'front'];  // The cut-in car is placed by the optimizer.
   const controls = new Map();
-  let busy = false;
+  let busy = false, optimizerMissing = false;
   let defaults, input, record = null, hz = 30, index = 0, playing = false, last = null, time = 0;
   const get = (object, path) => path.split('.').reduce((value, key) => value[key], object);
   function set(object, path, value) {
@@ -132,7 +183,7 @@ async function start() {
   function updatePositions() {
     if (!input) return [];
     const scenario = structuredClone(input.scenario);
-    ROLES.forEach(role => {
+    FORM_ROLES.forEach(role => {
       scenario[role].x_m = controls.get(`scenario.${role}.x_m`).number.valueAsNumber;
       controls.get(`scenario.${role}.x_m`).number.removeAttribute('aria-invalid');
     });
@@ -143,25 +194,43 @@ async function start() {
       issue.paths.forEach(path => controls.get(path).number.setAttribute('aria-invalid', 'true'));
     });
     $('position-errors').hidden = !issues.length;
-    $('run').disabled = busy || !!issues.length;
+    $('run').disabled = busy || optimizerMissing || !!issues.length;
     return issues;
   }
-  function preset(unsafe = false) {
+  function preset() {
     input = structuredClone(defaults);
-    if (unsafe) {
-      input.scenario.cutin.x_m = 60;
-      input.scenario.cutin.speed_mps = 20;
-      input.scenario.cutin_controller.target_gap_m = 3;
-      input.scenario.cutin_controller.lane_change_duration_s = 1;
-      input.scenario.cutin_controller.warmup_s = 0;
-    }
+    input.scenario.seed = randomSeed();
     fields.forEach(([path]) => {
       controls.get(path).number.value = get(input, path);
       controls.get(path).sync();
     });
+    setLevel(input.search.aggressiveness);
     updateOffsets();
     $('run-feedback').hidden = true;
     $('go-replay').hidden = true;
+  }
+  const getLevel = () => Number(document.querySelector('input[name=level]:checked')?.value);
+  function setLevel(level) {
+    const radio = document.querySelector(`input[name=level][value="${level}"]`);
+    if (radio) radio.checked = true;
+    $('level-hint').textContent = levelText(getLevel(), defaults.search.levels);
+  }
+  function buildLevels(levels) {
+    $('level').replaceChildren(...levels.map(({level, ttc_lower_s, ttc_upper_s}) => {
+      const label = document.createElement('label'); label.className = 'level-option';
+      const radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'level'; radio.value = String(level);
+      const number = document.createElement('strong'); number.textContent = level;
+      const name = document.createElement('span'); name.textContent = level === 1 ? 'mildest' : level === levels.length ? 'most aggressive' : '\u00a0';
+      const range = document.createElement('small'); range.textContent = ttc_lower_s > 0 ? `TTC ${ttc_lower_s}–${ttc_upper_s} s` : `TTC under ${ttc_upper_s} s`;
+      label.append(radio, number, name, range);
+      return label;
+    }));
+  }
+  // The scenario seed is fresh for every page load, reset and new input.
+  function newSeed() {
+    const seed = controls.get('scenario.seed');
+    seed.number.value = randomSeed();
+    seed.sync();
   }
   function pause() { playing = false; last = null; $('play').textContent = 'Play'; }
   function draw() {
@@ -220,10 +289,6 @@ async function start() {
     $('seek').value = index;
     $('clock').textContent = `tick ${snapshot.tick} · ${(snapshot.tick / hz).toFixed(3)} s · cut-in ${snapshot.phase}`;
   }
-  function mergeText(cutIn) {
-    if (cutIn.merge_start_time_s === null) return 'never started';
-    return `started at ${cutIn.merge_start_time_s.toFixed(1)} s`;
-  }
   function show(data, id) {
     ({hz} = record = validateReplay(data)); index = 0; time = 0; pause();
     $('clock').textContent = 'No samples';
@@ -231,18 +296,11 @@ async function start() {
     $('seek').disabled = $('play').disabled = !record.log.entries.length;
     $('play').classList.toggle('replay-ready', !!record.log.entries.length);
     const m = record.metrics;
-    $('robustness').textContent = robustnessText(m);
-    $('assessment').textContent = `${m.assessment_status} · termination: ${record.log.termination_reason} · ego collision: ${m.ego_collision} · gap warning: ${m.gap_warning} · TTC warning: ${m.ttc_warning} · cut-in merge: ${mergeText(m.cut_in)}`;
-    const source = record.log.record;
-    $('metrics').textContent = JSON.stringify({id, metrics: m, simulation: source.simulation, backend_version: source.backend_version, controller_version: source.controller_version}, null, 2);
-    $('pairs').replaceChildren();
-    m.pairs.forEach(pair => {
-      const row = document.createElement('tr');
-      [ `ego/${pair.other_role}`, quantity(pair.min_gap_m, 'm'), pair.min_gap_tick ?? 'n/a', quantity(pair.min_ttc_s, 's'), pair.min_ttc_tick ?? 'n/a' ].forEach(value => {
-        const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
-      });
-      $('pairs').append(row);
-    });
+    const shown = figures(m);
+    $('fig-ttc').textContent = shown.ttc.value; $('fig-ttc-note').textContent = shown.ttc.note;
+    $('fig-lct-label').textContent = shown.lct.label; $('fig-lct').textContent = shown.lct.value; $('fig-lct-note').textContent = shown.lct.note;
+    $('fig-score-label').textContent = shown.score.label; $('fig-score').textContent = shown.score.value; $('fig-score-note').textContent = shown.score.note;
+    $('result-detail').textContent = detailText(m, record.log.termination_reason);
     message(`Loaded ${id}. ${record.log.entries.length ? 'Click Play to start recorded replay; no refresh needed.' : 'No replay samples; check termination and diagnostics.'} Complete does not mean safe.`);
     draw();
   }
@@ -252,7 +310,7 @@ async function start() {
   const runUrl = id => `/api/runs/${encodeURIComponent(id)}`;
   // Next "Input N" counts only this page session's runs, so every session starts at Input 1.
   function nextInputName() {
-    const used = sessionRuns.map(run => /^input (\d+)$/i.exec(run.name)).filter(Boolean).map(match => Number(match[1]));
+    const used = sessionRuns.map(run => /^input (\d+)$/i.exec(run.base)).filter(Boolean).map(match => Number(match[1]));
     return `Input ${Math.max(0, ...used) + 1}`;
   }
   // The dropdown lists only this session's runs; the runs folder keeps every saved run.
@@ -266,34 +324,74 @@ async function start() {
   }
   $('run-name').addEventListener('input', () => { nameEdited = true; });
   async function loadById(id) { show(id === 'default' ? defaultRecord : await request(runUrl(id)), id); }
+  const POST = {'Content-Type': 'application/json', 'X-Cutin-Request': '1'};
+  let jobId = null;
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  function showProgress(job) {
+    $('progress-box').hidden = false;
+    $('progress').max = Math.max(1, job.total);
+    $('progress').value = job.completed;
+    $('progress-text').textContent = progressText(job);
+  }
+  // The page only polls; the server runs every simulation in a background job.
+  async function follow(id) {
+    for (;;) {
+      const job = await request(`/api/optimize/${id}`);
+      showProgress(job);
+      if (job.state !== 'running') return job;
+      await wait(500);
+    }
+  }
+  $('cancel').onclick = async () => {
+    if (!jobId) return;
+    $('cancel').disabled = true;
+    try { await request(`/api/optimize/${jobId}/cancel`, {method: 'POST', headers: POST, body: '{}'}); }
+    catch (error) { feedback(`Cancel failed: ${error.message}`, 'error'); }
+  };
+  function searchPayload() {
+    const {aggressiveness, top_k, max_attempts, n_initial, optimizer_seed} = input.search;
+    return {aggressiveness, top_k, max_attempts, n_initial, optimizer_seed};
+  }
   $('scenario-form').addEventListener('submit', async event => {
     event.preventDefault();
     const name = $('run-name').value.trim().replace(/\s+/g, ' ') || nextInputName();
-    if (name.toLowerCase() === 'default' || sessionRuns.some(run => run.name.toLowerCase() === name.toLowerCase())) { feedback(`The name "${name}" is already used in this session. Pick another name.`, 'error'); return; }
+    if (name.toLowerCase() === 'default' || sessionRuns.some(run => run.base.toLowerCase() === name.toLowerCase())) { feedback(`The name "${name}" is already used in this session. Pick another name.`, 'error'); return; }
     if (busy || updatePositions().length) return;
-    busy = true; $('run').disabled = true; $('run').textContent = 'Running and saving…';
-    $('go-replay').hidden = true;
-    feedback('Running… wait for the replay-ready confirmation below.', '');
-    pause(); message('Computing and saving run…');
+    busy = true; $('run').disabled = true; $('run').textContent = 'Optimizing…';
+    $('go-replay').hidden = true; $('cancel').disabled = false;
+    feedback('Optimizing… the replay above updates when the search finishes.', '');
+    pause(); message('Searching for scenarios…');
     try {
       fields.forEach(([path]) => set(input, path, Number(document.querySelector(`[data-path="${path}"]`).value)));
-      const result = await request('/api/runs', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Cutin-Request': '1'}, body: JSON.stringify({...input, name})});
-      const saved = await request(runUrl(result.id));
-      show(saved, result.id);
-      const hasSamples = !!saved.record.frames.length;
-      feedback(`Saved "${result.id}" in the runs folder. ${hasSamples ? 'The replay and Metrics above are already loaded. Click Play to begin; no refresh needed.' : 'The saved run has no replay samples. Check its termination and diagnostics above.'}`, 'success');
-      $('go-replay').hidden = !hasSamples;
+      input.search.aggressiveness = getLevel();
+      const body = {scenario: input.scenario, simulation: input.simulation, evaluation: input.evaluation, search: searchPayload(), name};
+      jobId = (await request('/api/optimize', {method: 'POST', headers: POST, body: JSON.stringify(body)})).id;
+      const job = await follow(jobId);
+      if (job.state === 'cancelled') { feedback(`Cancelled after ${job.completed} simulations. Nothing was saved.`, ''); message('Search cancelled.'); return; }
+      if (job.state === 'error') throw Error(job.error);
+      const where = `${job.completed} simulations · ${levelSummary(job)} · ${job.collisions} collisions`;
+      if (!job.results.length) {
+        feedback(`No collision-free scenario in level ${job.requested_level} was found (${where}). Try more simulations, another level, or different ego and front positions.`, 'error');
+        message(`No scenario found in level ${job.requested_level}.`);
+        return;
+      }
+      const loaded = [];
+      for (const result of job.results) loaded.push([result, await request(runUrl(result.id))]);
+      loaded.forEach(([result]) => sessionRuns.push({id: result.id, name: `${name} · result ${result.rank}`, base: name}));
       nameEdited = false;
-      sessionRuns.push({id: result.id, name});
-      refresh(result.id);
-    } catch (error) { feedback(`Run failed: ${error.message}`, 'error'); message(error.message); }
-    finally { busy = false; $('run').textContent = 'Run and save'; updatePositions(); }
+      refresh(job.results[0].id);
+      show(loaded[0][1], job.results[0].id);
+      feedback(`Kept ${job.results.length} of ${job.top_k} requested scenarios in level ${job.requested_level} (${where}). ${job.note ? `${job.note} ` : ''}Result 1 is loaded in the replay above${job.results.length > 1 ? '; the others are in its dropdown' : ''}. All kept results are in the runs folder.`, 'success');
+      $('go-replay').hidden = false;
+    } catch (error) { feedback(`Optimization failed: ${error.message}`, 'error'); message(error.message); }
+    finally { newSeed(); jobId = null; busy = false; $('progress-box').hidden = true; $('run').textContent = 'Optimize and save'; updatePositions(); }
   });
   $('go-replay').onclick = () => {
     document.querySelector('.replay-panel').scrollIntoView({behavior: 'smooth', block: 'start'});
     $('play').focus({preventScroll: true});
   };
-  $('baseline').onclick = () => preset(); $('unsafe').onclick = () => preset(true);
+  $('reset').onclick = () => preset();
+  $('level').addEventListener('change', () => setLevel(getLevel()));
   $('refresh').onclick = () => refresh($('saved').value);
   $('load').onclick = async () => {
     try { const id = $('saved').value; if (id) await loadById(id); }
@@ -314,12 +412,9 @@ async function start() {
   }
   requestAnimationFrame(animate);
   function updateOffsets() {
-    const value = role => controls.get(`scenario.${role}.x_m`).number.valueAsNumber;
-    const offset = role => {
-      const delta = value(role) - value('ego');
-      return Number.isFinite(delta) ? `${delta >= 0 ? '+' : ''}${delta.toFixed(2)} m` : 'n/a';
-    };
-    $('offsets').textContent = `Initial center offsets · front − ego: ${offset('front')} · cut-in − ego: ${offset('cutin')}`;
+    const delta = controls.get('scenario.front.x_m').number.valueAsNumber - controls.get('scenario.ego.x_m').number.valueAsNumber;
+    const text = Number.isFinite(delta) ? `${delta >= 0 ? '+' : ''}${delta.toFixed(2)} m` : 'n/a';
+    $('offsets').textContent = `Initial center offset · front − ego: ${text}`;
     updatePositions();
   }
   fields.forEach(([path, text, min, max, step], index) => {
@@ -331,13 +426,12 @@ async function start() {
     if (max !== null) number.max = max;
     field.append(label, number);
     let group, quick;
-    if (ROLES.includes(path.split('.')[1])) {
+    if (FORM_ROLES.includes(path.split('.')[1])) {
       const role = path.split('.')[1];
-      group = `${role === 'cutin' ? 'cut-in' : role}-fields`;
-      quick = path.endsWith('.x_m') ? [2.5, 200, 0.1] : [0, 40, 0.1];
-    } else if (path.startsWith('scenario.cutin_controller.')) {
-      group = 'cut-in-maneuver-fields';
-      quick = path.endsWith('target_gap_m') ? [0, 60, 0.5] : path.endsWith('warmup_s') ? [0, 10, 0.1] : [0.1, 10, 0.1];
+      group = `${role}-fields`;
+    } else if (path.startsWith('search.')) {
+      group = path === 'search.top_k' ? 'search-fields' : 'budget-fields';
+      if (path === 'search.top_k') quick = [1, 10, 1];
     } else if (path.startsWith('simulation.')) group = 'numerical-fields';
     else if (path.startsWith('evaluation.')) { group = 'evaluation-fields'; quick = [0, 10, 0.1]; }
     else { group = 'experiment-fields'; if (path.endsWith('duration_s')) quick = [0.1, 60, 0.1]; }
@@ -362,15 +456,22 @@ async function start() {
     $(group).append(field);
   });
   draw();
-  try { defaults = await request('/api/defaults'); preset();
+  try { defaults = await request('/api/defaults');
+    buildLevels(defaults.search.levels);
+    $('search-ranges').textContent = rangesText(defaults.search.parameters);
+    preset();
+    if (!defaults.search.available) {
+      optimizerMissing = true; $('run').disabled = true;
+      feedback('The optimizer needs scikit-learn and SciPy. Run "uv sync --extra bo", then restart "cutin web".', 'error');
+    }
     // The built-in default is computed for display only; ?autorun=0 skips it (used by the smoke script).
     if (new URLSearchParams(location.search).get('autorun') !== '0') {
-      try { defaultRecord = await request('/api/runs', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Cutin-Request': '1'}, body: JSON.stringify({...input, save: false})}); }
+      try { defaultRecord = await request('/api/runs', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Cutin-Request': '1'}, body: JSON.stringify({scenario: input.scenario, simulation: input.simulation, evaluation: input.evaluation, save: false})}); }
       catch (error) { defaultError = error.message; }
     }
     refresh();
     if (defaultRecord) { $('saved').value = 'default'; show(defaultRecord, 'default'); }
-    else message(defaultError ? `Default run failed: ${defaultError}. Restart "cutin web" so the server matches this page.` : 'Ready. Run a scenario or load a saved run/search winner.');
+    else message(defaultError ? `Default run failed: ${defaultError}. Restart "cutin web" so the server matches this page.` : 'Ready. Choose a level and click Optimize and save.');
   }
   catch (error) { message(error.message); $('run').disabled = true; }
 }

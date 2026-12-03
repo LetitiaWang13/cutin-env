@@ -313,19 +313,29 @@ so policy behavior and record capture can be tested separately.
 ## Run the Web page
 
 ```sh
-uv sync --locked
-uv run --locked cutin web --port 8000 --runs-directory runs
+uv sync --locked --extra bo
+uv run --locked --extra bo cutin web --port 8000 --runs-directory runs
 ```
 
-Open http://127.0.0.1:8000. The page runs the default scenario on load and shows it
-under "Demo Run" (kept in memory, never saved). "Run and save" writes a run folder
-`runs/<date-time>-<name>/` holding `record.json` (the full `ScenarioRecord`) and
-`metrics.json` (the evaluation summary, including actual LCT, the planned
-reference duration, merge start, measured level, and robustness). A manual Web
-run scores robustness against the default aggressiveness level and also records
-the trajectory's own measured level. Saved runs from the onset-based summary
-replay with the old labels. Older runs without scoring data display "not scored".
-The page lists only runs from the current browser session.
+Open http://127.0.0.1:8000. On load the page runs the default scenario once and
+shows it under "Demo Run" (kept in memory, never saved).
+
+"Next scenario" takes the ego and front starting conditions, an **aggressiveness
+level** (1 mildest to 5 most aggressive), how many scenarios to keep, and the
+search budget under Advanced. **Optimize and save** starts a background search
+with the Bayesian optimizer: it varies the cut-in car's start offset, speed, merge
+trigger gap and merge duration, and one simulation runs per proposal. The page
+shows progress and has a Cancel button. When it finishes, the best collision-free
+scenarios measured in the requested level are written to
+`runs/<date-time>-<name>-<rank>/` (`record.json` and `metrics.json`, which also
+holds the optimizer result and its parameters) and result 1 loads into Demo Run.
+The others are in its dropdown, which lists only this browser session's runs. If no
+scenario lands in the requested level, nothing is saved and the page reports how
+the attempts were classified.
+
+The Web loop repeats the one in `OptimGenerator.search()` so it can report progress
+and cancel; proposal, scoring and selection come from the same framework code.
+Without the `bo` extra the page still starts, but Optimize is disabled.
 
 The archived MVP notes remain in `docs/mvp/` ([README](docs/mvp/README.md),
 [design](docs/mvp/DESIGN.md), [handover](docs/mvp/HANDOVER.md),

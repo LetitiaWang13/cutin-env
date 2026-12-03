@@ -1,4 +1,4 @@
-"""Loopback-only development HTTP interface; no jobs or live backend sessions."""
+"""Loopback-only development HTTP interface: one run or one search at a time."""
 
 import json
 import re
@@ -15,6 +15,7 @@ from cutin.config import SimulationConfig
 from cutin.core.record import ScenarioRecord
 from cutin.core.scenario import ScenarioConfig
 from cutin.interfaces.web import inputs, storage
+from cutin.interfaces.web.search import SearchJob, SearchRequest, run_search
 from cutin.interfaces.web.summary import Warnings, summarize
 
 ID = re.compile(r"[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)*\Z")
@@ -22,6 +23,7 @@ RESERVED_NAME = "default"  # Shown by the UI on load, never saved.
 MAX_BODY = 64 * 1024
 MAX_ARTIFACT = 16 * 1024 * 1024
 MAX_NAME = 40
+MAX_JOBS = 20  # Finished searches kept in memory for status polling.
 
 
 def clean_name(value) -> str:
@@ -50,11 +52,20 @@ def run_scenario(
 class WebServer(ThreadingHTTPServer):
     """One physical run at a time; reads/replay do not share simulation state."""
 
-    def __init__(self, directory: Path, port: int = 8000, *, runner=run_scenario):
+    def __init__(
+        self,
+        directory: Path,
+        port: int = 8000,
+        *,
+        runner=run_scenario,
+        searcher=run_search,
+    ):
         self.directory = directory.resolve()
         self.directory.mkdir(parents=True, exist_ok=True)
         self.runner = runner
-        self.run_lock = Lock()
+        self.searcher = searcher
+        self.run_lock = Lock()  # Held by a single run or by a whole search job.
+        self.jobs: dict[str, SearchJob] = {}
         super().__init__(("127.0.0.1", port), Handler)
 
     def run_directory(self, identifier: str) -> Path:
@@ -146,6 +157,12 @@ class Handler(BaseHTTPRequestHandler):
                     continue
                 ids.append(candidate.name)
             self.respond(200, {"ids": ids})
+        elif path.startswith("/api/optimize/"):
+            job = self.server.jobs.get(path.removeprefix("/api/optimize/"))
+            if job is None:
+                self.respond(404, {"error": "search not found"})
+            else:
+                self.respond(200, job.status())
         elif path.startswith("/api/runs/"):
             try:
                 directory = self.server.run_directory(
@@ -165,7 +182,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed(mutation=True):
             return
-        if self.path != "/api/runs":
+        cancel = re.fullmatch(r"/api/optimize/([0-9a-f]{32})/cancel", self.path)
+        if cancel is not None:
+            job = self.server.jobs.get(cancel.group(1))
+            if job is None:
+                self.respond(404, {"error": "search not found"})
+            else:
+                job.cancel()
+                self.respond(200, job.status())
+            return
+        if self.path not in ("/api/runs", "/api/optimize"):
             self.respond(404, {"error": "not found"})
             return
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
@@ -181,6 +207,9 @@ class Handler(BaseHTTPRequestHandler):
         if length < 1 or length > MAX_BODY:
             self.respond(413, {"error": "request must be 1..65536 bytes"})
             return
+        if self.path == "/api/optimize":
+            self.optimize(length)
+            return
         try:
             payload = json.loads(self.rfile.read(length))
             if not isinstance(payload, dict) or set(payload) - {
@@ -189,6 +218,7 @@ class Handler(BaseHTTPRequestHandler):
                 "evaluation",
                 "name",
                 "save",
+                "search",  # Part of the defaults payload; a single run ignores it.
                 "vehicle",
             }:
                 raise ValueError(
@@ -241,6 +271,63 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(500, {"error": "run or persistence failed"})
         finally:
             self.server.run_lock.release()
+
+    def optimize(self, length):
+        """Validate a search request and start it in the background (one at a time)."""
+        try:
+            payload = json.loads(self.rfile.read(length))
+            if not isinstance(payload, dict) or set(payload) - {
+                "scenario",
+                "simulation",
+                "evaluation",
+                "search",
+                "name",
+                "vehicle",
+            }:
+                raise ValueError("request needs scenario and search settings")
+            if (
+                payload.get("vehicle", inputs.defaults()["vehicle"])
+                != (inputs.defaults()["vehicle"])
+            ):
+                raise ValueError("vehicle dimensions are fixed by the backend")
+            name = clean_name(payload["name"])
+            base = inputs.parse_scenario(payload["scenario"])
+            simulation = inputs.parse_simulation(
+                payload.get("simulation", inputs.defaults()["simulation"])
+            )
+            warnings = inputs.parse_warnings(
+                payload.get("evaluation", inputs.defaults()["evaluation"])
+            )
+            settings = inputs.parse_search(payload["search"])
+            if settings.n_initial > settings.max_attempts:
+                raise ValueError("n_initial cannot exceed max_attempts")
+            if self.server.searcher is run_search:
+                inputs.check_search_space(base)
+        except (ValueError, TypeError, KeyError, OverflowError) as error:
+            self.respond(400, {"error": str(error)})
+            return
+        except TimeoutError:
+            self.respond(408, {"error": "request body timed out"})
+            return
+        server = self.server
+        if not server.run_lock.acquire(blocking=False):
+            self.respond(409, {"error": "another run is in progress"})
+            return
+        if len(server.jobs) >= MAX_JOBS:
+            del server.jobs[next(iter(server.jobs))]
+        identifier = uuid4().hex
+        job = SearchJob(
+            identifier,
+            SearchRequest(base, simulation, settings),
+            Warnings(**asdict(warnings)),
+            name,
+            server.directory,
+            server.searcher,
+            server.run_lock.release,
+        )
+        server.jobs[identifier] = job
+        job.start()
+        self.respond(202, {"id": identifier})
 
 
 def serve(directory: Path, port: int = 8000) -> None:

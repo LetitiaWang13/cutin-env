@@ -8,7 +8,7 @@
 <body>
 <header class="masthead">
   <h1>Critical Scenario Generator</h1>
-  <p>Run a scenario headlessly, then replay the recorded samples. The browser does no physics, and no result is a safety guarantee.</p>
+  <p>Pick an aggressiveness level. An optimizer searches cut-in timing, speed and starting position, and the best matching scenarios are replayed below. The browser does no physics, and no result is a safety guarantee.</p>
 </header>
 <main>
 <section class="replay-panel" aria-labelledby="replay-title">
@@ -25,43 +25,41 @@
     <ul class="legend" aria-label="Vehicle colors"><li class="role-ego">Ego</li><li class="role-front">Front</li><li class="role-cut-in">Cut-in</li><li class="role-hit">Collision flag</li></ul>
     <p class="hint replay-hint">Pause and seek change only the replay, never the recorded physics.</p>
   </div>
-  <div class="results">
-    <div class="results-summary">
-      <h3>Metrics</h3>
-      <p id="assessment">No run loaded</p>
-      <p id="robustness"></p>
-    </div>
-    <div class="results-detail">
-      <table><thead><tr><th>Pair</th><th>Min gap</th><th>Gap tick</th><th>Positive TTC</th><th>TTC tick</th></tr></thead><tbody id="pairs"></tbody></table>
-      <details><summary>Recorded metrics and provenance</summary><pre id="metrics"></pre></details>
-    </div>
+  <div class="figures" aria-label="Measured results">
+    <div class="figure"><span class="figure-label">Min cut-in TTC</span><strong id="fig-ttc">n/a</strong><small id="fig-ttc-note"></small></div>
+    <div class="figure"><span class="figure-label" id="fig-lct-label">LCT</span><strong id="fig-lct">n/a</strong><small id="fig-lct-note"></small></div>
+    <div class="figure"><span class="figure-label" id="fig-score-label">Robustness score</span><strong id="fig-score">n/a</strong><small id="fig-score-note"></small></div>
   </div>
+  <p id="result-detail" class="result-detail">No run loaded</p>
 </section>
 <section class="input-panel" aria-labelledby="scenario-title">
   <div class="panel-head">
     <h2 id="scenario-title">Next scenario</h2>
-    <div class="toolbar presets" role="group" aria-label="Presets"><button id="baseline" type="button">Baseline</button><button id="unsafe" type="button">Unsafe regression</button></div>
+    <div class="toolbar"><button id="reset" type="button">Reset to defaults</button></div>
   </div>
   <form id="scenario-form">
+    <fieldset class="aggressiveness-set"><legend>Aggressiveness</legend>
+      <div id="level" class="level-group" role="radiogroup" aria-label="Aggressiveness level"></div>
+      <p id="level-hint" class="hint level-hint" aria-live="polite"></p>
+      <div id="search-fields" class="field-grid keep-field"></div>
+      <p id="search-ranges" class="hint"></p>
+    </fieldset>
     <div class="form-grid">
-      <fieldset class="vehicles-set"><legend>Initial vehicles</legend>
+      <fieldset class="vehicles-set"><legend>Starting conditions</legend>
         <div class="vehicle-grid">
-          <div class="vehicle-card ego"><h3>Ego <small>lane 1</small></h3><div id="ego-fields"></div></div>
-          <div class="vehicle-card front"><h3>Front <small>lane 1</small></h3><div id="front-fields"></div></div>
-          <div class="vehicle-card cut-in"><h3>Cut-in <small>lane 0</small></h3><div id="cut-in-fields"></div></div>
+          <div class="vehicle-card ego"><h3>Ego <small>lane 1</small></h3><div id="ego-fields" class="field-grid"></div></div>
+          <div class="vehicle-card front"><h3>Front <small>lane 1</small></h3><div id="front-fields" class="field-grid"></div></div>
         </div>
         <output id="offsets" class="offsets" aria-live="polite"></output>
-        <p class="hint">Positions are world x at tick 0, not offsets at merge start. Same-lane center spacing needs vehicle length + 0.1 m clearance. Adjacent lanes may share x when their footprints do not overlap.</p>
+        <p class="hint">Positions are world x at tick 0. Same-lane center spacing needs vehicle length + 0.1 m clearance. The cut-in car starts in the left lane; the optimizer chooses where, and how fast.</p>
         <div id="position-errors" class="feedback error" role="alert" hidden><strong>Fix initial positions before running</strong><ul id="position-error-list"></ul></div>
       </fieldset>
-      <div class="side-sets">
-        <fieldset><legend>Experiment</legend><div id="experiment-fields" class="field-grid"></div></fieldset>
-      </div>
+      <fieldset><legend>Experiment</legend><div id="experiment-fields" class="field-grid"></div><p class="hint">The scenario seed is drawn at random on every page load, reset and new input; type one to repeat a scenario.</p></fieldset>
     </div>
-    <details class="advanced"><summary>Advanced: cut-in maneuver, numerical rates and warning thresholds</summary>
+    <details class="advanced"><summary>Advanced: search budget, numerical rates and warning thresholds</summary>
       <div class="adv-grid">
-        <fieldset><legend>Cut-in maneuver</legend><div id="cut-in-maneuver-fields" class="field-grid"></div>
-          <p class="hint">Target gap is the cut-in rear bumper minus the ego front bumper when the merge starts; the cut-in car adjusts its speed after the warm-up until it reaches it. The reference duration is the planned lane change, not the measured one, and a merge may not start before the horizon ends.</p>
+        <fieldset><legend>Search budget</legend><div id="budget-fields" class="field-grid"></div>
+          <p class="hint">Every simulation is one full run. The first random starts only sample the space; Bayesian optimization begins once that many scored runs exist. A run with no valid TTC or lane-change time is not scored.</p>
         </fieldset>
         <fieldset><legend>Numerical rates</legend><div id="numerical-fields" class="field-grid"></div><p class="hint">Controller Hz must divide physics Hz; the horizon must span whole physics ticks.</p></fieldset>
         <fieldset><legend>Evaluation warnings</legend><div id="evaluation-fields" class="field-grid"></div><p class="hint">Warnings only change how the result is interpreted, not the simulation.</p></fieldset>
@@ -70,7 +68,12 @@
     <div class="form-actions">
       <p class="hint">Sliders are quick-adjust controls. Number boxes keep precise values, including values outside a slider's range.</p>
       <label class="run-name">Scenario name <input id="run-name" type="text" maxlength="40" autocomplete="off" spellcheck="false"></label>
-      <button id="run" type="submit">Run and save</button>
+      <button id="run" type="submit">Optimize and save</button>
+    </div>
+    <div id="progress-box" class="progress-box" hidden>
+      <progress id="progress" max="1" value="0" aria-label="Optimization progress"></progress>
+      <p id="progress-text" role="status"></p>
+      <button id="cancel" type="button">Cancel</button>
     </div>
     <div class="form-result">
       <div id="run-feedback" class="feedback" role="status" hidden></div>

@@ -16,7 +16,13 @@ def test_assets_and_defaults(web, http):
         assert headers["X-Content-Type-Options"] == "nosniff"
         assert "default-src 'self'" in headers["Content-Security-Policy"]
     defaults = json.loads(http(web, "GET", "/api/defaults")[1])
-    assert set(defaults) == {"scenario", "simulation", "evaluation", "vehicle"}
+    assert set(defaults) == {
+        "scenario",
+        "simulation",
+        "evaluation",
+        "search",
+        "vehicle",
+    }
     assert defaults["scenario"]["cutin_controller"]["target_gap_m"] == 25
 
 

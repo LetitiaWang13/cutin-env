@@ -1,12 +1,19 @@
 """Web test fixtures: a fast synthetic runner and a loopback server."""
 
 import json
+import time
+from dataclasses import replace
 from http.client import HTTPConnection
-from threading import Thread
+from threading import Event, Thread
 
 import pytest
 
+from cutin.config import EvaluationConfig
 from cutin.core.record import Frame, ScenarioRecord, VehicleState
+from cutin.evaluation.evaluator import Evaluator
+from cutin.generation.optim.optim_generator import SearchAttempt, SearchReport
+from cutin.generation.optim.translators.aggressiveness import AggressivenessTranslator
+from cutin.interfaces.web.search import Cancelled
 from cutin.interfaces.web.server import WebServer
 
 
@@ -51,9 +58,52 @@ def _record(scenario, simulation, *, collide=False) -> ScenarioRecord:
     )
 
 
+class FakeSearch:
+    """Stands in for the BO loop: instant attempts, optional pause for cancelling."""
+
+    def __init__(self):
+        self.requests = []
+        self.gate = None  # Set an Event to hold the search after its first attempt.
+
+    def __call__(self, request, progress, cancelled):
+        self.requests.append(request)
+        settings, base = request.settings, request.base
+        level = settings.aggressiveness
+        targets = AggressivenessTranslator().translate(level)
+        evaluator = Evaluator(EvaluationConfig(robustness_targets=targets))
+        attempts = []
+        for number in range(1, settings.max_attempts + 1):
+            if cancelled():
+                raise Cancelled
+            scenario = replace(
+                base,
+                cutin=replace(base.cutin, x_m=base.ego.x_m + number, speed_mps=20.0),
+            )
+            record = _record(scenario, request.simulation)
+            evaluation = evaluator.evaluate(record)
+            # Even attempts land in the requested level, odd ones in level 1.
+            measured = level if number % 2 == 0 else 1
+            attempts.append(
+                SearchAttempt(number, record, evaluation, measured, number / 10)
+            )
+            progress(attempts)
+            if self.gate is not None and number == 1:
+                deadline = time.monotonic() + 5
+                while not self.gate.is_set() and not cancelled():
+                    if time.monotonic() > deadline:
+                        break
+                    time.sleep(0.01)
+        return SearchReport(targets, tuple(attempts), level, settings.top_k)
+
+
 @pytest.fixture
-def web(tmp_path):
-    server = WebServer(tmp_path, 0, runner=_record)
+def fake_search():
+    return FakeSearch()
+
+
+@pytest.fixture
+def web(tmp_path, fake_search):
+    server = WebServer(tmp_path, 0, runner=_record, searcher=fake_search)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield server
@@ -86,6 +136,25 @@ def _request(server, method, path, data=None, headers=None):
     status, response_headers = response.status, dict(response.getheaders())
     connection.close()
     return status, content, response_headers
+
+
+@pytest.fixture
+def wait_for_job(http):
+    def wait(server, identifier, states=("done", "error", "cancelled")):
+        for _ in range(500):
+            status, content, _ = http(server, "GET", f"/api/optimize/{identifier}")
+            data = json.loads(content)
+            if status == 200 and data["state"] in states:
+                return data
+            time.sleep(0.01)
+        raise AssertionError("search did not finish")
+
+    return wait
+
+
+@pytest.fixture
+def gate():
+    return Event()
 
 
 @pytest.fixture
