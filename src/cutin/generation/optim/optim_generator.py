@@ -12,6 +12,7 @@ from cutin.generation.optim.translators.aggressiveness import (
     measured_level,
     require_level,
 )
+from cutin.generation.optim.translators.searchspace import SearchSpaceTranslator
 
 
 @dataclass(frozen=True)
@@ -139,14 +140,14 @@ class OptimGenerator(Generator):
         )
 
         # Keep the public workflow importable without the optional BO or backend stack.
-        from cutin.generation.optim.optimizers.bo.optimizer import (
-            DEFAULT_BOUNDS,
-            BOOptimizer,
-        )
+        from cutin.generation.optim.optimizers.bo.optimizer import BOOptimizer
         from cutin.simulation.adapters.highway_env.adapter import HighwayEnvAdapter
 
+        space = SearchSpaceTranslator().translate(
+            base, simulation, targets, bounds=generation.bounds
+        )
         optimizer = BOOptimizer(
-            bounds=DEFAULT_BOUNDS if generation.bounds is None else generation.bounds,
+            bounds=space.bounds,
             n_initial=generation.n_initial,
             seed=generation.optimizer_seed,
         )
@@ -154,17 +155,7 @@ class OptimGenerator(Generator):
         attempts: list[SearchAttempt] = []
         for number in range(1, generation.max_attempts + 1):
             parameters = optimizer.suggest()
-            duration, gap, speed, offset = map(float, parameters)
-            scenario = replace(
-                base,
-                cutin=replace(base.cutin, x_m=base.ego.x_m + offset, speed_mps=speed),
-                cutin_controller=replace(
-                    base.cutin_controller,
-                    target_gap_m=gap,
-                    lane_change_duration_s=duration,
-                ),
-            )
-            record = adapter.run(scenario)
+            record = adapter.run(space.build_scenario(parameters))
             evaluation = evaluator.evaluate(record)
             ttc_s = evaluation.pairs[1].min_ttc_s
             lct_s = evaluation.lane_change_time_s

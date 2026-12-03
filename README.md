@@ -126,11 +126,17 @@ If fewer than `top_k` qualify, `selection.note` reports the shortfall.
 ego–cut-in TTC by lowest TTC, using the minimum gap to break ties. This view
 also includes attempts with a valid TTC but missing LCT.
 
-A broad search may exhaust its attempt budget before collecting enough scores
-for GP/EI. The example narrows the search to exercise the feedback loop on the
-bundled scenario. Use a base scene that accommodates the requested bounds. See
-the [BO component guide](docs/BO_OPTIMIZER.md) for the parameter order and
-experimental defaults.
+By default, Web and Python use `SearchSpaceTranslator` to couple initial
+cut-in speed and offset. It estimates when the bumper gap reaches the trigger
+using the initial speed difference, starting at the first control tick after
+warmup and leaving time for the planned merge. The default also narrows the
+planned duration toward the selected Ag limit. The actual simulator trajectory
+determines whether a merge starts, completes, and receives a score.
+
+The Python example uses explicit physical bounds. Providing `bounds` preserves
+the fourth coordinate as initial offset in metres. When a coupled window cannot
+be formed, the default uses independent bounds. See the
+[BO component guide](docs/BO_OPTIMIZER.md) for the parameter order and outer bounds.
 
 ## Run a concrete scenario
 
@@ -300,8 +306,8 @@ shows it under "Demo Run" (kept in memory, never saved).
 "Next scenario" takes the ego and front starting conditions, an **aggressiveness
 level** (1 mildest to 5 most aggressive), how many scenarios to keep, and the
 search budget under Advanced. **Optimize and save** starts a background search
-with the Bayesian optimizer: it varies the cut-in car's start offset, speed, merge
-trigger gap and merge duration, and one simulation runs per proposal. The page
+with the Bayesian optimizer. It varies the cut-in car's start offset, speed,
+merge trigger gap and planned duration using the translated search space. The page
 shows progress and has a Cancel button. When it finishes, the best collision-free
 scenarios that meet the requested limits are written to
 `runs/<date-time>-<name>-<rank>/` (`record.json` and `metrics.json`, which also

@@ -4,6 +4,9 @@ from dataclasses import dataclass
 
 from cutin.config import CutInConfig, IDMConfig
 
+# Length of the native vehicles used by this scene.
+VEHICLE_LENGTH_M = 5.0
+
 
 @dataclass
 class RoadConfig:

@@ -109,7 +109,7 @@ export function rangesText(parameters) {
   if (!parameters?.length) return '';
   const names = {lane_change_duration_s: ['merge duration', 's'], target_gap_m: ['merge trigger gap', 'm'], initial_speed_mps: ['cut-in speed', 'm/s'], initial_relative_distance_m: ['start offset ahead of ego', 'm']};
   const parts = parameters.map(item => { const [text, unit] = names[item.name] || [item.name, '']; return `${text} ${item.low}–${item.high} ${unit}`; });
-  return `The optimizer chooses the cut-in car's ${parts.join(', ')}.`;
+  return `The optimizer chooses the cut-in car's ${parts.join(', ')} within these outer ranges. It couples starting position with speed when the scene allows an estimated merge window.`;
 }
 export function progressText(job) {
   const best = job.best_score_s === null ? 'no scored run yet' : `best score ${job.best_score_s.toFixed(2)} s`;

@@ -20,6 +20,7 @@ from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import RBF, ConstantKernel
 
 from cutin.generation.optim.optimizers.interface import Optimizer
+from cutin.generation.optim.translators.searchspace import DEFAULT_BOUNDS
 
 # These draft bounds are experimental, not safety-calibrated or jointly feasible.
 PARAMETER_NAMES = (
@@ -28,20 +29,20 @@ PARAMETER_NAMES = (
     "initial_speed_mps",
     "initial_relative_distance_m",
 )
-DEFAULT_BOUNDS = ((2.0, 5.0), (2.0, 20.0), (15.0, 40.0), (0.0, 40.0))
 
 
 class BOOptimizer(Optimizer):
-    """Propose one physical parameter vector, then accept one observed scalar.
+    """Propose one parameter vector, then accept one observed scalar.
 
     Order: planned lateral-reference duration [s], merge-start bumper gap [m],
     initial cut-in speed [m/s], initial center offset x_cutin - x_ego [m].
-    The generator must resolve the offset into world x in ScenarioConfig.
+    These are the default coordinates. A translated space can use a time fraction
+    in the fourth coordinate and resolve it outside the optimizer.
 
     The first n_initial observations use uniform random proposals. Later calls
     fit a GP and maximize standard EI using a random candidate pool followed by
     bounded local refinement. Inputs are scaled to [0, 1]^4 internally; callers
-    always send and receive physical values. Outputs are standardized by the GP.
+    send and receive values in the supplied bounds. Outputs are standardized by the GP.
 
     update(parameters, metrics) expects metrics to be ONE finite observed score
     to MINIMIZE, e.g. agreed safety robustness. It does not accept a metrics dict,

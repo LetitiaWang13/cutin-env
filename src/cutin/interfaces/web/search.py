@@ -2,13 +2,13 @@
 
 `run_search` repeats the loop of `OptimGenerator.search()` so the page can show
 progress and cancel. Proposal, scoring and selection come from the framework:
-`BOOptimizer`, `measured_level`, `SearchAttempt` and
+`BOOptimizer`, `SearchSpaceTranslator`, `measured_level`, `SearchAttempt` and
 `SearchReport.selection`. The page only adds progress, cancelling and saving.
 """
 
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from threading import Event, Lock, Thread
@@ -22,6 +22,7 @@ from cutin.generation.optim.translators.aggressiveness import (
     AggressivenessTranslator,
     measured_level,
 )
+from cutin.generation.optim.translators.searchspace import SearchSpaceTranslator
 from cutin.interfaces.web import storage
 from cutin.interfaces.web.inputs import SearchSettings
 from cutin.interfaces.web.summary import Warnings, summarize
@@ -49,35 +50,22 @@ def run_search(
     targets = AggressivenessTranslator().translate(level)
     evaluator = Evaluator(EvaluationConfig(robustness_targets=targets))
     # Imported here so the page starts without the optional BO and backend stacks.
-    from cutin.generation.optim.optimizers.bo.optimizer import (
-        DEFAULT_BOUNDS,
-        BOOptimizer,
-    )
+    from cutin.generation.optim.optimizers.bo.optimizer import BOOptimizer
     from cutin.simulation.adapters.highway_env.adapter import HighwayEnvAdapter
 
+    space = SearchSpaceTranslator().translate(request.base, request.simulation, targets)
     optimizer = BOOptimizer(
-        bounds=DEFAULT_BOUNDS,
+        bounds=space.bounds,
         n_initial=settings.n_initial,
         seed=settings.optimizer_seed,
     )
     adapter = HighwayEnvAdapter(request.simulation)
-    base = request.base
     attempts: list[SearchAttempt] = []
     for number in range(1, settings.max_attempts + 1):
         if cancelled():
             raise Cancelled
         parameters = optimizer.suggest()
-        duration, gap, speed, offset = map(float, parameters)
-        scenario = replace(
-            base,
-            cutin=replace(base.cutin, x_m=base.ego.x_m + offset, speed_mps=speed),
-            cutin_controller=replace(
-                base.cutin_controller,
-                target_gap_m=gap,
-                lane_change_duration_s=duration,
-            ),
-        )
-        record = adapter.run(scenario)
+        record = adapter.run(space.build_scenario(parameters))
         evaluation = evaluator.evaluate(record)
         ttc_s = evaluation.pairs[1].min_ttc_s
         lct_s = evaluation.lane_change_time_s

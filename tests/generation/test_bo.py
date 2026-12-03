@@ -301,6 +301,7 @@ class BOOptimizerTests(unittest.TestCase):
             max_attempts=len(specs),
             n_initial=2,
             top_k=top_k,
+            bounds=DEFAULT_BOUNDS,
         )
         config = UserConfig(
             generation, simulation, EvaluationConfig(), InterfaceConfig()
@@ -387,7 +388,9 @@ class BOOptimizerTests(unittest.TestCase):
     def test_search_reports_early_and_late_collisions_and_ranks_near_misses(self):
         simulation = default_simulation()
         config = UserConfig(
-            GenerationConfig(base_scenario=default_scenario(), max_attempts=5),
+            GenerationConfig(
+                base_scenario=default_scenario(), max_attempts=5, bounds=DEFAULT_BOUNDS
+            ),
             simulation,
             EvaluationConfig(),
             InterfaceConfig(),

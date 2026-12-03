@@ -196,6 +196,8 @@ def test_real_optimizer_runs_end_to_end(tmp_path, defaults, http, wait_for_job):
         assert job["state"] == "done", job
         assert job["completed"] == 6
         assert sum(job["levels"].values()) == 6
+        assert job["unscored"] <= 2
+        assert job["best_score_s"] is not None
         for result in job["results"]:  # Whatever was kept is replayable.
             run = result["id"].replace(" ", "%20")
             assert http(server, "GET", f"/api/runs/{run}")[0] == 200

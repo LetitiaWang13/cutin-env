@@ -11,10 +11,14 @@ from math import isfinite
 from typing import Any
 
 from cutin.config import CutInConfig, GenerationConfig, IDMConfig, SimulationConfig
-from cutin.core.scenario import InitialVehicleState, RoadConfig, ScenarioConfig
+from cutin.core.scenario import (
+    VEHICLE_LENGTH_M,
+    InitialVehicleState,
+    RoadConfig,
+    ScenarioConfig,
+)
 
 # highway-env's default vehicle footprint; the adapter copies it into every frame.
-VEHICLE_LENGTH_M = 5.0
 VEHICLE_WIDTH_M = 2.0
 POSITION_CLEARANCE_M = 0.1
 LANES = {"ego": 1, "front": 1, "cutin": 0}  # The fixed three-lane scene.

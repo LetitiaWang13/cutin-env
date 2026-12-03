@@ -55,6 +55,16 @@ On each control tick after warmup, the controller starts merging when the gap
 from the ego front bumper to the cut-in rear bumper is positive and at or below
 `target_gap_m + trigger_tolerance_m`. In preparation, it holds the initial speed.
 
+The default Web and Python generators use `SearchSpaceTranslator`. It samples
+the planned duration, trigger gap, cut-in speed, and a fraction of an estimated
+merge window. Using the initial closing speed, the translator resolves the
+physical center offset as the bumper gap plus vehicle length plus closing speed
+times estimated merge time. It accounts for the control clock, warmup, road room,
+and episode duration. The estimate assumes constant longitudinal speeds. Saved
+scenarios contain the actual physical inputs, including the resolved offset.
+Explicit Python bounds and the independent fallback use the physical offset as
+the fourth input.
+
 Pass the unmodified proposed vector and ONE finite observed scalar to `update`.
 Extract that scalar from the evaluator's result outside this class. Dictionaries,
 TTC/LCT pairs, booleans, `None`, NaN, and infinity are rejected. No arbitrary
@@ -115,9 +125,8 @@ unscorable attempts need separate accounting at the generator level.
 
 ## Connecting the existing simulator
 
-The generator should use a small candidate-to-scenario conversion function.
-For example, the following mapping preserves the base scenario rather than
-mutating shared fixed conditions:
+`SearchSpace.build_scenario()` maps a proposal into a concrete scenario. For a
+proposal already expressed in physical units, its mapping has this form:
 
 ```python
 from dataclasses import replace
@@ -136,7 +145,6 @@ def candidate_to_scenario(base, parameters):
     )
 ```
 
-This demonstrates mapping only, not geometry or warmup-reachability validation.
 The generator must then execute the existing adapter and evaluator, extract one
 finite scalar, and call `optimizer.update(parameters, score_s)`.
 The [Python generator workflow](../README.md#run-bayesian-optimization) feeds the
