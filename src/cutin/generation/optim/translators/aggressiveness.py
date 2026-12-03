@@ -26,19 +26,19 @@ def require_level(aggressiveness: int) -> int:
 
 
 def measured_level(ttc_s: float | None, lct_s: float | None) -> int | None:
-    """Return the highest level whose two strict limits the run meets."""
+    """Return the highest level whose two upper limits the run meets."""
     if ttc_s is None or lct_s is None:
         return None
     if not (isfinite(ttc_s) and isfinite(lct_s) and ttc_s > 0 and lct_s > 0):
         return None
     for level in reversed(LEVELS):
         targets = _PROFILES[level]
-        if ttc_s < targets.ttc_upper_s and lct_s < targets.lct_upper_s:
+        if ttc_s <= targets.ttc_upper_s and lct_s <= targets.lct_upper_s:
             return level
     return None
 
 
 class AggressivenessTranslator:
     def translate(self, aggressiveness: int) -> RobustnessTargets:
-        """Resolve the strict upper limits for the configured target level."""
+        """Resolve the inclusive upper limits for the configured target level."""
         return _PROFILES[require_level(aggressiveness)]

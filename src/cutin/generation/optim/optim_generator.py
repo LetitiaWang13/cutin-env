@@ -33,7 +33,19 @@ class SearchAttempt:
     @property
     def meets_target(self) -> bool:
         score = self.score_s
-        return score is not None and score < 0
+        return score is not None and score >= 0
+
+    @property
+    def eligible(self) -> bool:
+        return self.meets_target and not self.evaluation.collision
+
+    def objective_s(self, targets: RobustnessTargets) -> float | None:
+        """Give BO a lower objective for any eligible scenario than a violation."""
+        score = self.score_s
+        if score is None or self.eligible:
+            return score
+        # The smaller upper limit bounds all feasible margins from above.
+        return min(targets.ttc_upper_s, targets.lct_upper_s) + abs(score)
 
 
 @dataclass(frozen=True)
@@ -80,9 +92,7 @@ class SearchReport:
         """Up to top_k unique non-collision attempts meeting the requested limits."""
         best: dict[tuple[float, float, float, float], SearchAttempt] = {}
         for attempt in self.scored:
-            if not attempt.meets_target:
-                break
-            if not attempt.evaluation.collision:
+            if attempt.eligible:
                 best.setdefault(_search_key(attempt.record), attempt)
         kept = list(best.values())[: self.top_k]
         found = len(kept)
@@ -118,7 +128,7 @@ class OptimGenerator(Generator):
         return self.search().selection
 
     def search(self) -> SearchReport:
-        """Run BO on signed robustness and retain every attempt."""
+        """Search for small nonnegative robustness scores and report all attempts."""
         generation = self.config.generation
         base = generation.base_scenario
         if base is None:
@@ -166,12 +176,10 @@ class OptimGenerator(Generator):
                 measured_level(ttc_s, lct_s),
             )
             attempts.append(attempt)
-            # Collisions stay in the report. They train BO only when both
-            # measurements exist. They are not eligible for the returned list.
-            score = attempt.score_s
-            if score is None:
+            objective = attempt.objective_s(targets)
+            if objective is None:
                 optimizer.discard()
             else:
-                optimizer.update(parameters, score)
+                optimizer.update(parameters, objective)
 
         return SearchReport(targets, tuple(attempts), level, generation.top_k)

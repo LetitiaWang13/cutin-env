@@ -143,7 +143,7 @@ def test_collision_at_tick_zero_identifies_involved_roles(record, ego_collided, 
 
 @pytest.mark.parametrize(
     ("ttc_upper", "lct_upper", "score"),
-    [(2.25, 1.5, -0.25), (2.0, 2.0, 0.0), (3.0, 0.5, 0.5)],
+    [(2.25, 1.5, 0.25), (2.0, 2.0, 0.0), (3.0, 0.5, -0.5)],
 )
 def test_robustness_scores_the_ego_cutin_pair(record, ttc_upper, lct_upper, score):
     started = replace(
@@ -161,7 +161,7 @@ def test_robustness_scores_the_ego_cutin_pair(record, ttc_upper, lct_upper, scor
     assert result.pairs[0].min_ttc_s == 1.0
     assert result.pairs[1].min_ttc_s == 2.0
     assert result.robustness == robustness.RobustnessResult(
-        score, 2.0 - ttc_upper, 1.0 - lct_upper
+        score, ttc_upper - 2.0, lct_upper - 1.0
     )
     assert robustness.compute(started, config) == result.robustness
 
@@ -176,7 +176,7 @@ def test_robustness_requires_a_valid_cutin_ttc(record):
     result = Evaluator(config).evaluate(replay)
 
     assert result.robustness == robustness.RobustnessResult(
-        None, None, -1.0, ("no_valid_cutin_ttc",)
+        None, None, 1.0, ("no_valid_cutin_ttc",)
     )
 
 
@@ -217,7 +217,7 @@ def test_robustness_explains_missing_lct(record, start, completion, reason):
     result = Evaluator(config).evaluate(replay)
 
     assert result.lane_change_time_s is None
-    assert result.robustness == robustness.RobustnessResult(None, -0.5, None, (reason,))
+    assert result.robustness == robustness.RobustnessResult(None, 0.5, None, (reason,))
 
 
 @pytest.mark.parametrize(
@@ -239,7 +239,7 @@ def test_missing_completion_keeps_onset_but_prevents_scoring(
     assert result.merge_start_time_s == 1.0
     assert result.lane_change_time_s is None
     assert result.lane_change_duration_s is None
-    assert result.robustness == robustness.RobustnessResult(None, -0.5, None, (reason,))
+    assert result.robustness == robustness.RobustnessResult(None, 0.5, None, (reason,))
 
 
 @pytest.mark.parametrize("invalid", [0.0, -1.0, float("inf"), float("nan")])

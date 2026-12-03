@@ -56,7 +56,8 @@ const reasonText = reasons => (reasons || []).map(reason => REASONS[reason] || r
 export function figures(metrics) {
   // The three headline numbers of a run, each with the limit it is compared with.
   const {pairs, lane_change_time_s, lane_change_duration_s, planned_lane_change_duration_s, robustness, summary_version, cut_in} = metrics;
-  const current = summary_version === 'web-lct-duration-v6';
+  const current = summary_version === 'web-lct-duration-v7';
+  const hasDuration = current || summary_version === 'web-lct-duration-v6';
   const legacyOnset = summary_version === 'web-longitudinal-v3' || summary_version === 'web-lct-onset-v5';
   const cutin = (pairs || []).find(pair => pair.other_role === 'cut_in');
   const reasons = reasonText(robustness?.unavailable_reasons);
@@ -64,7 +65,7 @@ export function figures(metrics) {
   const margin = value => value === null || value === undefined ? '' : ` · margin ${value >= 0 ? '+' : ''}${value.toFixed(2)} s`;
   const unavailable = key => reasons.find(text => key.test(text));
   let lct = lane_change_time_s ?? null, lctLabel = 'LCT (duration)', lctNote;
-  if (!current) {  // Older summaries stored the merge start (or a duration) under other names.
+  if (!hasDuration) {  // Older summaries stored the merge start (or a duration) under other names.
     if (legacyOnset) lctLabel = 'LCT (merge start, legacy)';
     else if (summary_version === 'web-lct-duration-v4') lctLabel = 'LCT (duration, legacy)';
     else lctLabel = 'LCT (legacy)';
@@ -74,17 +75,18 @@ export function figures(metrics) {
   } else if (lct === null) {
     lctNote = unavailable(/merge/i) || 'no lane-change time';
   } else {
-    const limit = targets ? `limit under ${targets.lct_upper_s} s${margin(robustness.lct_margin_s)} · ` : '';
+    const limit = targets ? `limit ${current ? 'at most' : 'under'} ${targets.lct_upper_s} s${margin(robustness.lct_margin_s)} · ` : '';
     lctNote = `${limit}planned ${quantity(planned_lane_change_duration_s ?? null, 's')}`;
   }
   const ttc = cutin?.min_ttc_s ?? null;
-  const ttcNote = ttc === null ? (unavailable(/TTC/) || 'no valid TTC') : (targets ? `limit under ${targets.ttc_upper_s} s${margin(robustness.ttc_margin_s)}` : '');
+  const ttcNote = ttc === null ? (unavailable(/TTC/) || 'no valid TTC') : (targets ? `limit ${current ? 'at most' : 'under'} ${targets.ttc_upper_s} s${margin(robustness.ttc_margin_s)}` : '');
   const score = robustness?.score_s ?? null;
   let scoreNote;
   if (!robustness) scoreNote = 'not scored';
   else if (score === null) scoreNote = reasons.length ? reasons.join(', ') : 'not available';
   else {
-    const status = score < 0 ? 'inside both limits' : score === 0 ? 'on a limit' : 'outside a limit';
+    const inside = current ? score > 0 : score < 0;
+    const status = score === 0 ? 'on a limit' : inside ? 'inside both limits' : 'outside a limit';
     scoreNote = `${status} · target Ag ${robustness.aggressiveness}${robustness.measured_level == null ? '' : `, measured Ag ${robustness.measured_level}`}`;
   }
   return {
@@ -103,7 +105,7 @@ export function detailText(metrics, termination) {
 export function levelText(level, levels) {
   const targets = levels?.find(item => item.level === level);
   if (!targets) return '';
-  return `Ag ${level} requires minimum TTC under ${targets.ttc_upper_s} s and observed lane-change duration under ${targets.lct_upper_s} s. Higher levels have stricter limits.`;
+  return `Ag ${level} requires minimum TTC at most ${targets.ttc_upper_s} s and observed lane-change duration at most ${targets.lct_upper_s} s. Higher levels have stricter limits.`;
 }
 export function rangesText(parameters) {
   if (!parameters?.length) return '';
@@ -112,7 +114,7 @@ export function rangesText(parameters) {
   return `The optimizer chooses the cut-in car's ${parts.join(', ')} within these outer ranges. It couples starting position with speed when the scene allows an estimated merge window.`;
 }
 export function progressText(job) {
-  const best = job.best_score_s === null ? 'no scored run yet' : `best score ${job.best_score_s.toFixed(2)} s`;
+  const best = job.best_score_s === null ? 'no qualifying run yet' : `best score ${job.best_score_s.toFixed(2)} s`;
   return `Simulation ${job.completed} of ${job.total} · ${best} · ${job.in_level} meet Ag ${job.requested_level} · ${job.collisions} collisions`;
 }
 export function levelSummary(job) {
@@ -125,7 +127,7 @@ export function searchText(metrics) {
   if (!search) return '';
   const p = search.parameters;
   const scoring = Object.hasOwn(search, 'score_s')
-    ? `robustness ${quantity(search.score_s, 's')}`
+    ? `${metrics.summary_version === 'web-lct-duration-v7' ? '' : 'legacy '}robustness ${quantity(search.score_s, 's')}`
     : `legacy matching loss ${search.matching_loss?.toFixed(3) ?? 'n/a'}`;
   return `Optimizer result ${search.rank} of ${search.kept} (target Ag ${search.requested_level}) · simulation ${search.attempt} of ${search.attempts} · ${scoring} · planned merge duration ${p.lane_change_duration_s.toFixed(2)} s · trigger gap ${p.target_gap_m.toFixed(1)} m · cut-in speed ${p.cutin_speed_mps.toFixed(1)} m/s · start offset ${p.cutin_offset_m.toFixed(1)} m`;
 }

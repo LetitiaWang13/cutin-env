@@ -44,7 +44,7 @@ class SearchRequest:
 def run_search(
     request: SearchRequest, progress: Progress, cancelled: Callable[[], bool]
 ) -> SearchReport:
-    """Run BO on signed robustness, one simulation per proposal."""
+    """Search for small nonnegative robustness, one simulation per proposal."""
     settings = request.settings
     level = settings.aggressiveness
     targets = AggressivenessTranslator().translate(level)
@@ -76,11 +76,11 @@ def run_search(
             measured_level(ttc_s, lct_s),
         )
         attempts.append(attempt)
-        score = attempt.score_s
-        if score is None:
+        objective = attempt.objective_s(targets)
+        if objective is None:
             optimizer.discard()
         else:
-            optimizer.update(parameters, score)
+            optimizer.update(parameters, objective)
         progress(attempts)
     return SearchReport(targets, tuple(attempts), level, settings.top_k)
 
@@ -143,15 +143,16 @@ class SearchJob:
             for a in attempts
         )
         scores = [score for a in attempts if (score := a.score_s) is not None]
+        eligible_scores = [
+            score for a in attempts if a.eligible and (score := a.score_s) is not None
+        ]
         with self._lock:
             self.completed = len(attempts)
-            self.best_score_s = min(scores) if scores else None
+            self.best_score_s = min(eligible_scores, default=None)
             self.levels = dict(counts)
             self.collisions = sum(a.evaluation.collision for a in attempts)
             self.unscored = len(attempts) - len(scores)
-            self.in_level = sum(
-                a.meets_target and not a.evaluation.collision for a in attempts
-            )
+            self.in_level = len(eligible_scores)
 
     def _work(self) -> None:
         try:

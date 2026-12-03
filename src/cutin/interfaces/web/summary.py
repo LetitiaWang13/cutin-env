@@ -92,5 +92,5 @@ def summarize(
             "merge_start_time_s": record.merge_start_time_s,
             "merge_completion_time_s": record.merge_completion_time_s,
         },
-        "summary_version": "web-lct-duration-v6",
+        "summary_version": "web-lct-duration-v7",
     }

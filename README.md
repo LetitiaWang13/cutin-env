@@ -110,14 +110,15 @@ for attempt in report.near_miss_candidates[:3]:
 
 The generator makes up to `max_attempts` proposals (default 100) and switches
 from random sampling to GP/EI after `n_initial` finite scores (default 30).
-BO minimizes `score_s`, the larger of the TTC and LCT margins against the
-requested limits. Explicit `EvaluationConfig` targets override those limits for
+BO minimizes the robustness score among eligible scenarios. Scored runs that
+collide or exceed an upper limit get a higher objective than eligible runs.
+Explicit `EvaluationConfig` targets override those limits for
 Python callers. Every attempt keeps its simulation record and evaluation in
 `report.attempts`. Attempts without a finite score are skipped by the GP and
 appear in `report.unscored`. Collisions appear in `report.collisions`.
 
 `report.selection` keeps up to `top_k` unique collision-free scenarios (default
-5) with a strictly negative score, from lowest score to highest. The measured
+5) with a nonnegative score, from lowest score to highest. The measured
 level can be higher than the requested level because thresholds are nested.
 If fewer than `top_k` qualify, `selection.note` reports the shortfall.
 `run(config)` returns that selection. `report.scored` orders all finite scores.
@@ -221,7 +222,7 @@ closing speed. Counts are also included in Web runs under **Recorded metrics and
 provenance** and in `metrics.json`.
 
 The evaluator supports five aggressiveness levels. The default target is **5**.
-The requested level supplies two strict upper limits. The measured level is the
+The requested level supplies two inclusive upper limits. The measured level is the
 highest level at which both values pass, or unclassified if either measurement
 is absent or the run falls outside every profile.
 
@@ -248,12 +249,13 @@ targets = AggressivenessTranslator().translate(GenerationConfig().aggressiveness
 result = Evaluator(EvaluationConfig(robustness_targets=targets)).evaluate(record)
 ```
 
-`result.robustness` contains the two measured-minus-target margins and `score_s`,
-their maximum. The TTC margin uses the ego–cut-in pair, and the LCT margin uses
-the observed lane-change duration. A negative score is below both upper limits,
-zero marks an upper boundary, and a positive score means at least one limit was
-exceeded. If either measurement is unavailable, the score is `None` and the
-result includes the reason and any available margin. Collision status is
+`result.robustness` contains the two upper-limit-minus-measurement margins and
+`score_s`, their minimum. The TTC margin uses the ego–cut-in pair, and the LCT
+margin uses the observed lane-change duration. A positive score means both
+measurements fall below their limits. Zero meets a boundary, and a negative
+score means at least one limit was exceeded. If either measurement is unavailable,
+the score is `None` and the result includes the reason and any available
+margin. Collision status is
 reported separately and is not treated as a safe or zero score.
 
 ## Controller slice
