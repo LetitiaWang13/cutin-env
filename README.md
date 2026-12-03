@@ -10,8 +10,8 @@ shared-interface decisions, and the next integration milestones.
 
 - `src/cutin/`: concrete scenario/record models, native IDM, four-phase cut-in,
   the headless highway-env adapter, and basic trajectory evaluation are implemented.
-  The generator searches with signed robustness on observed TTC and merge-onset
-  LCT and keeps scenarios that meet the requested limits. The CLI serves the
+  The generator searches with signed robustness on observed TTC and lane-change
+  duration and keeps scenarios that meet the requested limits. The CLI serves the
   local Web page with `cutin web`.
 - `tests/simulation/adapters/highway_env/`: real controller and adapter integration
   tests, including complete motion records and JSON export.
@@ -201,12 +201,12 @@ result = Evaluator(EvaluationConfig()).evaluate(record)
 `result.pairs` gives minimum longitudinal bumper gap and minimum TTC for ego–front
 and ego–cut-in over the recorded episode, along with the ticks at which they
 occurred. TTC is available when the vehicles' lateral bounds overlap and they
-have a positive longitudinal gap and closing speed. LCT (`result.lane_change_time_s`)
-is the elapsed time from simulation start to observed merge onset.
-`result.lane_change_duration_s` measures onset to completion. An unfinished merge
-can still have an LCT. The planned reference duration stays on the cut-in
-controller. Unavailable values are `None`. Collision flags, first collision ticks,
-and the roles flagged at the first collision come from the recorded vehicle states.
+have a positive longitudinal gap and closing speed. LCT (`result.lane_change_time_s`,
+also `result.lane_change_duration_s`) is the observed merge completion time minus
+the observed start time. `result.merge_start_time_s` separately reports onset
+relative to simulation start. Unfinished merges have no LCT. The planned reference
+duration stays on the cut-in controller. Unavailable measurements are `None`.
+Collision flags, first collision ticks, and collision roles come from the record.
 
 Each pair's `ttc_unavailable_counts` shows how many recorded frames were excluded
 from TTC, grouped by the first applicable reason: `no_lateral_overlap`,
@@ -219,7 +219,7 @@ The requested level supplies two strict upper limits. The measured level is the
 highest level at which both values pass, or unclassified if either measurement
 is absent or the run falls outside every profile.
 
-| Level | Minimum ego–cut-in TTC upper limit (s) | Merge-onset LCT upper limit (s) |
+| Level | Minimum ego–cut-in TTC upper limit (s) | Observed lane-change duration upper limit (s) |
 | --- | ---: | ---: |
 | 1 | 11.2 | 5.2 |
 | 2 | 8.0 | 4.1 |
@@ -227,9 +227,9 @@ is absent or the run falls outside every profile.
 | 4 | 3.0 | 3.4 |
 | 5 | 2.0 | 2.2 |
 
-The LCT limits were fitted on merge onset with a two-second warmup in 600
-simulations and checked with 400 separate runs. The TTC limits were held fixed.
-For a one-off robustness experiment, pass
+The configured LCT limits carry over the previous merge-onset threshold values.
+Use them as experimental settings for duration until a duration calibration is
+available. For a one-off robustness experiment, pass
 a `RobustnessTargets` instance with your chosen limits directly to
 `EvaluationConfig`. That override does not reclassify the measured level.
 [Aggressiveness translator](src/cutin/generation/optim/translators/aggressiveness.py)
@@ -244,7 +244,7 @@ result = Evaluator(EvaluationConfig(robustness_targets=targets)).evaluate(record
 
 `result.robustness` contains the two measured-minus-target margins and `score_s`,
 their maximum. The TTC margin uses the ego–cut-in pair, and the LCT margin uses
-the observed merge start time. A negative score is below both upper limits,
+the observed lane-change duration. A negative score is below both upper limits,
 zero marks an upper boundary, and a positive score means at least one limit was
 exceeded. If either measurement is unavailable, the score is `None` and the
 result includes the reason and any available margin. Collision status is

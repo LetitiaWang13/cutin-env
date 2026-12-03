@@ -88,7 +88,7 @@ class CutInConfig:
 
 @dataclass(frozen=True)
 class RobustnessTargets:
-    """Upper limits for ego–cut-in TTC and time from episode start to merge start."""
+    """Upper limits for ego–cut-in TTC and observed lane-change duration."""
 
     ttc_upper_s: float
     lct_upper_s: float

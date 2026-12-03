@@ -157,7 +157,7 @@ with TemporaryDirectory() as directory:
             )
             assert page.locator("#saved option").count() == 2
             expect(page.locator("#result-detail")).to_contain_text(
-                "Optimizer result 1 of 2 (target Ag 5) · simulation 1 of 6"
+                "Optimizer result 1 of 2 (target Ag 5)"
             )
             expect(page.locator("#run-name")).to_have_value("Input 2")
             page.get_by_role("button", name="Go to loaded replay").click()
@@ -183,6 +183,7 @@ with TemporaryDirectory() as directory:
             expect(page.locator("#fig-lct")).to_have_text(
                 f"{metrics['lane_change_time_s']:.3f} s"
             )
+            expect(page.locator("#fig-lct-label")).to_have_text("LCT (duration)")
             expect(page.locator("#fig-score")).to_have_text(f"{score:.3f} s")
             expect(page.locator("#fig-score-label")).to_have_text("Robustness score")
             expect(page.locator("#fig-ttc-note")).to_contain_text("limit under 2 s")

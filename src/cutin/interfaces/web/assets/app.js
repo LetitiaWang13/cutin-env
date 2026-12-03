@@ -49,31 +49,33 @@ const REASONS = {
   merge_not_started: 'the merge never started',
   merge_not_completed: 'the merge did not finish',
   invalid_merge_start_time: 'invalid merge start time',
+  invalid_merge_completion_time: 'invalid merge completion time',
   lct_unavailable: 'no lane-change time',
 };
 const reasonText = reasons => (reasons || []).map(reason => REASONS[reason] || reason.replaceAll('_', ' '));
 export function figures(metrics) {
   // The three headline numbers of a run, each with the limit it is compared with.
   const {pairs, lane_change_time_s, lane_change_duration_s, planned_lane_change_duration_s, robustness, summary_version, cut_in} = metrics;
-  const current = summary_version === 'web-lct-onset-v5';
+  const current = summary_version === 'web-lct-duration-v6';
+  const legacyOnset = summary_version === 'web-longitudinal-v3' || summary_version === 'web-lct-onset-v5';
   const cutin = (pairs || []).find(pair => pair.other_role === 'cut_in');
   const reasons = reasonText(robustness?.unavailable_reasons);
   const targets = robustness?.targets;
   const margin = value => value === null || value === undefined ? '' : ` · margin ${value >= 0 ? '+' : ''}${value.toFixed(2)} s`;
   const unavailable = key => reasons.find(text => key.test(text));
-  let lct = lane_change_time_s ?? null, lctLabel = 'LCT (merge start)', lctNote;
+  let lct = lane_change_time_s ?? null, lctLabel = 'LCT (duration)', lctNote;
   if (!current) {  // Older summaries stored the merge start (or a duration) under other names.
-    if (summary_version === 'web-longitudinal-v3') lctLabel = 'LCT (merge start, legacy)';
+    if (legacyOnset) lctLabel = 'LCT (merge start, legacy)';
     else if (summary_version === 'web-lct-duration-v4') lctLabel = 'LCT (duration, legacy)';
     else lctLabel = 'LCT (legacy)';
     const start = cut_in?.merge_start_time_s ?? null, end = cut_in?.merge_completion_time_s ?? null;
-    if (summary_version !== 'web-longitudinal-v3' && lct === null && Number.isFinite(start) && Number.isFinite(end) && end > start) lct = end - start;
-    lctNote = summary_version === 'web-longitudinal-v3' ? `Merge duration ${quantity(lane_change_duration_s ?? null, 's')}` : 'Saved before the current scoring';
+    if (!legacyOnset && lct === null && Number.isFinite(start) && Number.isFinite(end) && end > start) lct = end - start;
+    lctNote = legacyOnset ? `Merge duration ${quantity(lane_change_duration_s ?? null, 's')}` : 'Saved before the current scoring';
   } else if (lct === null) {
     lctNote = unavailable(/merge/i) || 'no lane-change time';
   } else {
     const limit = targets ? `limit under ${targets.lct_upper_s} s${margin(robustness.lct_margin_s)} · ` : '';
-    lctNote = `${limit}observed duration ${quantity(lane_change_duration_s ?? null, 's')} · planned ${quantity(planned_lane_change_duration_s ?? null, 's')}`;
+    lctNote = `${limit}planned ${quantity(planned_lane_change_duration_s ?? null, 's')}`;
   }
   const ttc = cutin?.min_ttc_s ?? null;
   const ttcNote = ttc === null ? (unavailable(/TTC/) || 'no valid TTC') : (targets ? `limit under ${targets.ttc_upper_s} s${margin(robustness.ttc_margin_s)}` : '');
@@ -101,7 +103,7 @@ export function detailText(metrics, termination) {
 export function levelText(level, levels) {
   const targets = levels?.find(item => item.level === level);
   if (!targets) return '';
-  return `Ag ${level} requires minimum TTC under ${targets.ttc_upper_s} s and merge start before ${targets.lct_upper_s} s. Higher levels have stricter limits.`;
+  return `Ag ${level} requires minimum TTC under ${targets.ttc_upper_s} s and observed lane-change duration under ${targets.lct_upper_s} s. Higher levels have stricter limits.`;
 }
 export function rangesText(parameters) {
   if (!parameters?.length) return '';

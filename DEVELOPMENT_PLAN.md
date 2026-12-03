@@ -67,8 +67,8 @@ this milestone.
 Work:
 
 - Agree on TTC variant, vehicle pairs, evaluation windows, and unavailable values.
-- Compute LCT from the recorded merge start relative to simulation start. Report
-  observed duration separately when the record also contains a valid completion.
+- Compute LCT as observed merge completion minus merge start. Keep the start
+  timestamp separately. Unfinished maneuvers have no LCT.
 - Implement the selected robustness/specification semantics after those meanings
   are settled. Horizon completion alone does not establish safety.
 - Keep metric and robustness computation independent of generator/backend objects.

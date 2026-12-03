@@ -13,7 +13,7 @@ from cutin.generation.optim.translators.aggressiveness import (
     ("level", "ttc", "lct"),
     [(1, 11.2, 5.2), (2, 8.0, 4.1), (3, 4.9, 3.8), (4, 3.0, 3.4), (5, 2.0, 2.2)],
 )
-def test_aggressiveness_profiles_use_the_calibrated_onset_limits(level, ttc, lct):
+def test_aggressiveness_profiles_keep_the_requested_limits(level, ttc, lct):
     assert AggressivenessTranslator().translate(level) == RobustnessTargets(ttc, lct)
 
 
@@ -24,7 +24,8 @@ def test_default_aggressiveness_is_level_five():
 @pytest.mark.parametrize(
     ("ttc", "lct", "level"),
     [
-        (1.0, 0.0, 5),
+        (1.0, 1.9, 5),
+        (1.0, 0.0, None),
         (1.0, 2.2, 4),
         (2.0, 2.0, 4),
         (1.0, 4.4, 1),

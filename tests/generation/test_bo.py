@@ -277,8 +277,8 @@ class BOOptimizerTests(unittest.TestCase):
                     speed_mps=20,
                     collided=collision,
                 )
-            start = lct
-            completion = None if start is None else start + 2.0
+            start = None if lct is None else 0.5
+            completion = None if lct is None else 0.5 + lct
             return ScenarioRecord(
                 scenario,
                 simulation,
@@ -451,7 +451,7 @@ class BOOptimizerTests(unittest.TestCase):
             [attempt.number for attempt in report.attempts], [1, 2, 3, 4, 5]
         )
         self.assertEqual([attempt.number for attempt in report.collisions], [1, 5])
-        self.assertEqual([attempt.number for attempt in report.unscored], [1])
+        self.assertEqual([attempt.number for attempt in report.unscored], [1, 4])
         early = report.collisions[0]
         self.assertEqual(
             early.evaluation.robustness.unavailable_reasons, ("merge_not_started",)
@@ -459,7 +459,7 @@ class BOOptimizerTests(unittest.TestCase):
         self.assertIsNone(early.score_s)
         self.assertEqual(early.evaluation.pairs[1].min_ttc_s, 1.0)
         scored = [attempt for attempt in report.attempts if attempt.score_s is not None]
-        self.assertEqual([attempt.number for attempt in scored], [2, 3, 4, 5])
+        self.assertEqual([attempt.number for attempt in scored], [2, 3, 5])
         np.testing.assert_allclose(
             optimizer.Y[:, 0], [attempt.score_s for attempt in scored]
         )

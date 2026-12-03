@@ -57,10 +57,10 @@ const {figures, detailText} = app;
 const pairs = [{other_role: 'front', min_ttc_s: null},
   {other_role: 'cut_in', min_ttc_s: 1.234}];
 const metrics = {
-  summary_version: 'web-lct-onset-v5', pairs, lane_change_time_s: 2,
-  lane_change_duration_s: 2.4,
+  summary_version: 'web-lct-duration-v6', pairs, lane_change_time_s: 2,
+  lane_change_duration_s: 2,
   planned_lane_change_duration_s: 2.5, ego_collision: false,
-  cut_in: {merge_start_time_s: 2, merge_completion_time_s: 4.4},
+  cut_in: {merge_start_time_s: 3.5, merge_completion_time_s: 5.5},
   robustness: {aggressiveness: 5, measured_level: 5, score_s: -0.2,
     ttc_margin_s: -0.766, lct_margin_s: -0.2, unavailable_reasons: [],
     targets: {ttc_upper_s: 2, lct_upper_s: 2.2}},
@@ -68,10 +68,10 @@ const metrics = {
 let shown = figures(metrics);
 assert.equal(shown.ttc.value, '1.234 s');
 assert.match(shown.ttc.note, /limit under 2 s · margin -0\.77 s/);
-assert.equal(shown.lct.label, 'LCT (merge start)');
+assert.equal(shown.lct.label, 'LCT (duration)');
 assert.equal(shown.lct.value, '2.000 s');
 assert.match(shown.lct.note, /limit under 2\.2 s · margin -0\.20 s/);
-assert.match(shown.lct.note, /observed duration 2\.400 s · planned 2\.500 s/);
+assert.match(shown.lct.note, /planned 2\.500 s/);
 assert.equal(shown.score.value, '-0.200 s');
 assert.match(shown.score.note, /inside both limits · target Ag 5, measured Ag 5/);
 metrics.robustness.score_s = 0;
@@ -101,6 +101,9 @@ shown = figures(legacy);
 assert.equal(shown.lct.label, 'LCT (merge start, legacy)');
 assert.match(shown.lct.note, /Merge duration 2\.000 s/);
 assert.equal(shown.score.label, 'Legacy robustness score');
+legacy.summary_version = 'web-lct-onset-v5';
+assert.equal(figures(legacy).lct.label, 'LCT (merge start, legacy)');
+assert.equal(figures(legacy).lct.value, '3.500 s');
 legacy.summary_version = 'web-lct-duration-v4';
 assert.equal(figures(legacy).lct.label, 'LCT (duration, legacy)');
 const older = {summary_version: 'web-longitudinal-v2', pairs,
@@ -186,7 +189,7 @@ const levels = [
   {level: 3, ttc_upper_s: 4.9, lct_upper_s: 3.8},
   {level: 5, ttc_upper_s: 2, lct_upper_s: 2.2},
 ];
-assert.match(levelText(3, levels), /Ag 3.*under 4\.9 s.*before 3\.8 s/);
+assert.match(levelText(3, levels), /Ag 3.*under 4\.9 s.*duration under 3\.8 s/);
 assert.match(levelText(5, levels), /under 2 s/);
 assert.equal(levelText(9, levels), '');
 const parameters = [

@@ -1,4 +1,4 @@
-"""Map aggressiveness targets to nested TTC and merge-onset upper limits."""
+"""Map aggressiveness targets to nested TTC and lane-change duration limits."""
 
 from math import isfinite
 
@@ -29,7 +29,7 @@ def measured_level(ttc_s: float | None, lct_s: float | None) -> int | None:
     """Return the highest level whose two strict limits the run meets."""
     if ttc_s is None or lct_s is None:
         return None
-    if not (isfinite(ttc_s) and isfinite(lct_s) and ttc_s > 0 and lct_s >= 0):
+    if not (isfinite(ttc_s) and isfinite(lct_s) and ttc_s > 0 and lct_s > 0):
         return None
     for level in reversed(LEVELS):
         targets = _PROFILES[level]

@@ -9,7 +9,7 @@ from cutin.core.record import ScenarioRecord
 
 @dataclass(frozen=True)
 class LaneChangeMeasurement:
-    """LCT is the start time relative to the beginning of the episode."""
+    """LCT is the observed duration from merge start to completion."""
 
     start_time_s: float | None
     duration_s: float | None
@@ -17,6 +17,8 @@ class LaneChangeMeasurement:
         Literal[
             "merge_not_started",
             "invalid_merge_start_time",
+            "merge_not_completed",
+            "invalid_merge_completion_time",
         ]
         | None
     ) = None
@@ -30,11 +32,13 @@ def observe(record: ScenarioRecord) -> LaneChangeMeasurement:
         return LaneChangeMeasurement(None, None, "merge_not_started")
     if start is None or not isfinite(start) or start < 0:
         return LaneChangeMeasurement(None, None, "invalid_merge_start_time")
-    if completion is None or not isfinite(completion) or completion <= start:
-        return LaneChangeMeasurement(start, None)
+    if completion is None:
+        return LaneChangeMeasurement(start, None, "merge_not_completed")
+    if not isfinite(completion) or completion <= start:
+        return LaneChangeMeasurement(start, None, "invalid_merge_completion_time")
     return LaneChangeMeasurement(start, completion - start)
 
 
 def compute(record: ScenarioRecord) -> float | None:
-    """Return elapsed time from simulation start to the observed merge start."""
-    return observe(record).start_time_s
+    """Return observed merge completion time minus start time."""
+    return observe(record).duration_s

@@ -1,4 +1,4 @@
-"""Signed robustness of the TTC and merge-onset upper limits."""
+"""Signed robustness of the TTC and lane-change duration upper limits."""
 
 from dataclasses import dataclass
 
@@ -30,10 +30,10 @@ def from_measurements(
         unavailable.append("no_valid_cutin_ttc")
     else:
         ttc_margin = cutin_min_ttc_s - targets.ttc_upper_s
-    if lane_change.start_time_s is None:
+    if lane_change.duration_s is None:
         unavailable.append(lane_change.unavailable_reason or "lct_unavailable")
     else:
-        lct_margin = lane_change.start_time_s - targets.lct_upper_s
+        lct_margin = lane_change.duration_s - targets.lct_upper_s
     score = (
         max(ttc_margin, lct_margin)
         if ttc_margin is not None and lct_margin is not None

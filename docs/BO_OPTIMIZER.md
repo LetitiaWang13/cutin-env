@@ -140,8 +140,8 @@ This demonstrates mapping only, not geometry or warmup-reachability validation.
 The generator must then execute the existing adapter and evaluator, extract one
 finite scalar, and call `optimizer.update(parameters, score_s)`.
 The [Python generator workflow](../README.md#run-bayesian-optimization) feeds the
-signed robustness score using the requested TTC and merge-onset upper limits.
-Missing TTC or merge onset causes the proposal to be discarded without a training
+signed robustness score using the requested TTC and lane-change duration limits.
+A proposal with missing TTC or an uncompleted merge contributes no training
 observation. The search report retains all attempts and selects up to `top_k`
 distinct collision-free runs that meet both limits.
 
