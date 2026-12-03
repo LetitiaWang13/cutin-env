@@ -34,8 +34,8 @@ def test_complete_scenario_records_all_ticks_and_four_phases(
         "merge",
         "follow",
     }
-    assert record.prepare_start_time_s == 2
-    assert record.merge_start_time_s > 2
+    assert record.prepare_start_time_s == 0
+    assert record.merge_start_time_s > 0
     assert record.merge_completion_time_s >= record.merge_start_time_s + 2
     initial, final = record.frames[0], record.frames[-1]
     assert initial.ego.x_m == 50 and initial.ego.y_m == 4
@@ -129,7 +129,7 @@ def test_unreachable_target_stays_unfinished_at_horizon(scenario, simulation_con
     record = HighwayEnvAdapter(simulation_config).run(scenario)
     assert record.termination_reason == "horizon"
     assert record.frames[-1].cutin_phase == "prepare"
-    assert record.prepare_start_time_s == 2
+    assert record.prepare_start_time_s == 0
     assert record.merge_start_time_s is None
     assert record.merge_completion_time_s is None
 
@@ -139,9 +139,7 @@ def test_short_horizon_preserves_an_unfinished_merge(scenario, simulation_config
         scenario,
         duration_s=1,
         cutin=InitialVehicleState(80, 0, 23),
-        cutin_controller=replace(
-            scenario.cutin_controller, warmup_s=0, lane_change_duration_s=20
-        ),
+        cutin_controller=replace(scenario.cutin_controller, lane_change_duration_s=20),
     )
     record = HighwayEnvAdapter(simulation_config).run(scenario)
     assert record.frames[-1].tick == 30

@@ -74,7 +74,7 @@ class CutInConfig:
     # Planned lateral-reference duration in seconds.
     lane_change_duration_s: float
     # Time from episode start before preparation can begin; keep lane/speed until then.
-    warmup_s: float = 2.0
+    warmup_s: float = 0.0
     # Allow the bumper gap to exceed the merge threshold by this many metres.
     trigger_tolerance_m: float = 0.1
     # Maximum lateral distance from the destination lane centre for completion, in m.

@@ -149,7 +149,7 @@ uv run --locked python examples/run_simulation.py > /tmp/cutin-record.json
 ```
 
 The example emits a headless 12-second episode: three native vehicles on three
-straight lanes, a 2-second warmup, a gap-triggered merge, and native IDM following.
+straight lanes, zero warmup, a gap-triggered merge, and native IDM following.
 The adapter creates fresh road/vehicle/controller state per call and does not
 render or write files. The example explicitly serializes `dataclasses.asdict(record)`;
 `json.loads` reloads ordinary data, not a typed record or live simulator checkpoint.
@@ -260,7 +260,8 @@ lane speed limits, so road settings must agree with the requested cruise speeds.
 `CutInController` uses an existing native `IDMVehicle` and an ego reference on the
 same straight, parallel-lane road:
 
-- WARMUP: keep the source lane and track the initial speed for 2 seconds by default.
+- WARMUP: keep the source lane and track the initial speed until `warmup_s` ends.
+  With the default `0 s`, the first control tick can start the merge.
 - PREPARE: on each control tick after warmup, start the merge when the cut-in rear
   bumper is ahead of the ego front bumper and the gap is at or below
   `target_gap_m + trigger_tolerance_m`. This includes the first control tick after

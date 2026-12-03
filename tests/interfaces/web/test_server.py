@@ -24,6 +24,7 @@ def test_assets_and_defaults(web, http):
         "vehicle",
     }
     assert defaults["scenario"]["cutin_controller"]["target_gap_m"] == 25
+    assert defaults["scenario"]["cutin_controller"]["warmup_s"] == 0
 
 
 def test_unnamed_run_is_saved_and_reloadable(web, defaults, http):

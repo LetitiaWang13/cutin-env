@@ -38,7 +38,7 @@ def smoke_search(request, progress, cancelled):
         if cancelled():
             raise Cancelled
         gap, closing_speed = CANDIDATES[(number - 1) % len(CANDIDATES)]
-        offset = gap + 5 + 2 * closing_speed - 1
+        offset = gap + 5 + base.cutin_controller.warmup_s * closing_speed - 1
         if settings.aggressiveness == 3:  # Exercise the no-results state.
             offset, closing_speed = 38, -5
         scenario = replace(

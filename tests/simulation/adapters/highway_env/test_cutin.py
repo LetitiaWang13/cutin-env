@@ -33,7 +33,8 @@ def make_traffic(
             cut_in,
             ego,
             ("start", "end", 1),
-            config or CutInConfig(25, 2, follow=IDMConfig(desired_speed_mps=27)),
+            config
+            or CutInConfig(25, 2, warmup_s=2, follow=IDMConfig(desired_speed_mps=27)),
         ),
     )
 
