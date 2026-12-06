@@ -44,7 +44,7 @@ class SearchRequest:
 def run_search(
     request: SearchRequest, progress: Progress, cancelled: Callable[[], bool]
 ) -> SearchReport:
-    """Search for small nonnegative robustness, one simulation per proposal."""
+    """Search for small positive robustness, one simulation per proposal."""
     settings = request.settings
     level = settings.aggressiveness
     targets = AggressivenessTranslator().translate(level)
@@ -76,7 +76,7 @@ def run_search(
             measured_level(ttc_s, lct_s),
         )
         attempts.append(attempt)
-        objective = attempt.objective_s(targets)
+        objective = attempt.objective_s(level)
         if objective is None:
             optimizer.discard()
         else:
@@ -143,8 +143,11 @@ class SearchJob:
             for a in attempts
         )
         scores = [score for a in attempts if (score := a.score_s) is not None]
+        level = self.request.settings.aggressiveness
         eligible_scores = [
-            score for a in attempts if a.eligible and (score := a.score_s) is not None
+            score
+            for a in attempts
+            if a.eligible(level) and (score := a.score_s) is not None
         ]
         with self._lock:
             self.completed = len(attempts)

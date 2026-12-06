@@ -88,18 +88,18 @@ class CutInConfig:
 
 @dataclass(frozen=True)
 class RobustnessTargets:
-    """Upper limits for ego–cut-in TTC and observed lane-change duration."""
+    """Floors for ego–cut-in TTC and observed lane-change duration."""
 
-    ttc_upper_s: float
-    lct_upper_s: float
+    ttc_lower_s: float
+    lct_lower_s: float
 
     def __post_init__(self) -> None:
         for name, value in (
-            ("ttc_upper_s", self.ttc_upper_s),
-            ("lct_upper_s", self.lct_upper_s),
+            ("ttc_lower_s", self.ttc_lower_s),
+            ("lct_lower_s", self.lct_lower_s),
         ):
-            if isinstance(value, bool) or not isfinite(value) or value <= 0:
-                raise ValueError(f"{name} must be finite and positive")
+            if isinstance(value, bool) or not isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be finite and nonnegative")
 
 
 @dataclass

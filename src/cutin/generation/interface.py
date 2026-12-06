@@ -8,7 +8,7 @@ from cutin.core.record import ScenarioRecord
 
 @dataclass(frozen=True)
 class GenerationResult:
-    """Scenarios meeting the requested limits, kept after search.
+    """Scenarios in the requested aggressiveness level, kept after search.
 
     `note` explains a short list and is None when the requested count was found.
     """

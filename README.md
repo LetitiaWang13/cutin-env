@@ -11,8 +11,8 @@ shared-interface decisions, and the next integration milestones.
 - `src/cutin/`: concrete scenario/record models, native IDM, four-phase cut-in,
   the headless highway-env adapter, and basic trajectory evaluation are implemented.
   The generator searches with signed robustness on observed TTC and lane-change
-  duration and keeps scenarios that meet the requested limits. The CLI serves the
-  local Web page with `cutin web`.
+  duration and keeps collision-free scenarios in the requested measured level.
+  The CLI serves the local Web page with `cutin web`.
 - `tests/simulation/adapters/highway_env/`: real controller and adapter integration
   tests, including complete motion records and JSON export.
 - `tests/test_skeleton.py`: public import and generation configuration checks.
@@ -111,16 +111,18 @@ for attempt in report.near_miss_candidates[:3]:
 The generator makes up to `max_attempts` proposals (default 100) and switches
 from random sampling to GP/EI after `n_initial` finite scores (default 30).
 BO minimizes the robustness score among eligible scenarios. Scored runs that
-collide or exceed an upper limit get a higher objective than eligible runs.
-Explicit `EvaluationConfig` targets override those limits for
-Python callers. Every attempt keeps its simulation record and evaluation in
+collide, reach or violate a limit, or fall outside the requested measured level
+get a higher objective than eligible runs. Explicit `EvaluationConfig`
+targets can change the scoring limits for Python callers, but do not change
+measured levels. Every attempt keeps its simulation record and evaluation in
 `report.attempts`. Attempts without a finite score are skipped by the GP and
 appear in `report.unscored`. Collisions appear in `report.collisions`.
 
 `report.selection` keeps up to `top_k` unique collision-free scenarios (default
-5) with a nonnegative score, from lowest score to highest. The measured
-level can be higher than the requested level because thresholds are nested.
-If fewer than `top_k` qualify, `selection.note` reports the shortfall.
+5) with a strictly positive score and a measured level equal to the requested
+level, from lowest score to highest. Other TTC bands are excluded even if their
+score against the requested limits is positive. If fewer than `top_k`
+qualify, `selection.note` reports the shortfall.
 `run(config)` returns that selection. `report.scored` orders all finite scores.
 
 `report.near_miss_candidates` ranks collision-free attempts with a valid
@@ -130,8 +132,8 @@ also includes attempts with a valid TTC but missing LCT.
 By default, Web and Python use `SearchSpaceTranslator` to couple initial
 cut-in speed and offset. It estimates when the bumper gap reaches the trigger
 using the initial speed difference, starting at the first control tick after
-warmup and leaving time for the planned merge. The default also narrows the
-planned duration toward the selected Ag limit. The actual simulator trajectory
+warmup and leaving time for the planned merge. The default samples planned
+merge durations near and above the selected LCT floor. The actual trajectory
 determines whether a merge starts, completes, and receives a score.
 
 The Python example uses explicit physical bounds. Providing `bounds` preserves
@@ -222,23 +224,25 @@ closing speed. Counts are also included in Web runs under **Recorded metrics and
 provenance** and in `metrics.json`.
 
 The evaluator supports five aggressiveness levels. The default target is **5**.
-The requested level supplies two inclusive upper limits. The measured level is the
-highest level at which both values pass, or unclassified if either measurement
-is absent or the run falls outside every profile.
+The measured level uses the minimum ego–cut-in TTC band and its observed
+lane-change duration floor. A missing measurement, a nonpositive TTC, or an
+LCT below the matching band's floor leaves the run unclassified.
 
-| Level | Minimum ego–cut-in TTC upper limit (s) | Observed lane-change duration upper limit (s) |
-| --- | ---: | ---: |
-| 1 | 11.2 | 5.2 |
-| 2 | 8.0 | 4.1 |
-| 3 | 4.9 | 3.8 |
-| 4 | 3.0 | 3.4 |
-| 5 | 2.0 | 2.2 |
+| Level | Minimum ego–cut-in TTC band (s) | Observed LCT floor (s) |
+| --- | --- | ---: |
+| 1 | `[8.0, ∞)` | 3.7 |
+| 2 | `[4.9, 8.0)` | 3.4 |
+| 3 | `[3.0, 4.9)` | 3.1 |
+| 4 | `[2.0, 3.0)` | 2.8 |
+| 5 | `(0.0, 2.0)` | 0.0 |
 
-The configured LCT limits carry over the previous merge-onset threshold values.
-Use them as experimental settings for duration until a duration calibration is
-available. For a one-off robustness experiment, pass
+These floors shift the historical TTC and observed-duration upper thresholds
+from commit `0c28986` by one level and add zero for Ag 5. They are experimental,
+not safety-calibrated. For a one-off robustness experiment, pass
 a `RobustnessTargets` instance with your chosen limits directly to
 `EvaluationConfig`. That override does not reclassify the measured level.
+If migrating from upper-limit scoring, update the keyword arguments to
+`ttc_lower_s` and `lct_lower_s` and choose lower thresholds for the new semantics.
 [Aggressiveness translator](src/cutin/generation/optim/translators/aggressiveness.py)
 
 ```python
@@ -249,14 +253,13 @@ targets = AggressivenessTranslator().translate(GenerationConfig().aggressiveness
 result = Evaluator(EvaluationConfig(robustness_targets=targets)).evaluate(record)
 ```
 
-`result.robustness` contains the two upper-limit-minus-measurement margins and
-`score_s`, their minimum. The TTC margin uses the ego–cut-in pair, and the LCT
-margin uses the observed lane-change duration. A positive score means both
-measurements fall below their limits. Zero meets a boundary, and a negative
-score means at least one limit was exceeded. If either measurement is unavailable,
-the score is `None` and the result includes the reason and any available
-margin. Collision status is
-reported separately and is not treated as a safe or zero score.
+`result.robustness` contains `ttc_margin_s = observed_min_ttc - ttc_lower_s`,
+`lct_margin_s = observed_lct - lct_lower_s`, and `score_s`, the smaller margin.
+A positive score means both TTC and LCT are strictly above their floors. Search
+excludes zero even if the run is in the measured level. A negative score means
+at least one limit was violated. If either measurement is
+unavailable, the score is `None` and the result includes the reason and any
+available margin. Collision status is reported separately.
 
 ## Controller slice
 
@@ -315,8 +318,8 @@ scenarios that meet the requested limits are written to
 `runs/<date-time>-<name>-<rank>/` (`record.json` and `metrics.json`, which also
 holds the optimizer result and its parameters) and result 1 loads into Demo Run.
 The others are in its dropdown, which lists only this browser session's runs. If no
-scenario meets the requested limits, the page reports the measured levels and
-keeps the loaded replay. The page marks scores saved under older definitions as
+scenario matches the requested measured level, the page reports the observed
+levels and keeps the loaded replay. The page marks scores saved under older definitions as
 legacy.
 
 The Web loop repeats the one in `OptimGenerator.search()` so it can report progress

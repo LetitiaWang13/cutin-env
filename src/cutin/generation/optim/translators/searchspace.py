@@ -7,7 +7,7 @@ from math import ceil
 from cutin.config import RobustnessTargets, SimulationConfig
 from cutin.core.scenario import VEHICLE_LENGTH_M, ScenarioConfig
 
-DEFAULT_BOUNDS = ((2.0, 5.0), (2.0, 20.0), (15.0, 40.0), (0.0, 40.0))
+DEFAULT_BOUNDS = ((2.0, 7.0), (2.0, 20.0), (15.0, 40.0), (0.0, 40.0))
 
 
 @dataclass(frozen=True)
@@ -68,7 +68,12 @@ class SearchSpaceTranslator:
         control_hz = simulation.controller_hz
         earliest = ceil(base.cutin_controller.warmup_s * control_hz) / control_hz
         reserve_s = 1 / control_hz
-        max_duration = min(duration[1], targets.lct_upper_s - reserve_s)
+        min_duration = max(duration[0], targets.lct_lower_s - reserve_s)
+        max_duration = min(
+            duration[1],
+            max(duration[0], targets.lct_lower_s) + 1.5,
+            base.duration_s - earliest - 2 * reserve_s,
+        )
         min_speed = max(speed[0], base.ego.speed_mps - 5.0)
         max_speed = min(speed[1], base.ego.speed_mps - 2.0)
         latest = min(earliest + 4.0, base.duration_s - max_duration - reserve_s)
@@ -78,7 +83,7 @@ class SearchSpaceTranslator:
             14.0, max_offset - VEHICLE_LENGTH_M - max_closing_speed * earliest
         )
         if (
-            max_duration <= duration[0]
+            max_duration <= min_duration
             or max_speed <= min_speed
             or latest <= earliest
             or max_gap <= min_gap
@@ -86,7 +91,7 @@ class SearchSpaceTranslator:
             return fallback
 
         coupled: tuple[tuple[float, float], ...] = (
-            (duration[0], max_duration),
+            (min_duration, max_duration),
             (min_gap, max_gap),
             (min_speed, max_speed),
             (0.0, 1.0),

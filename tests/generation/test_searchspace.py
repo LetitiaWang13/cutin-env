@@ -22,7 +22,7 @@ def test_coupled_endpoints_stay_in_the_merge_window_and_on_the_road(warmup_s):
     space = SearchSpaceTranslator().translate(
         base, default_simulation(), RobustnessTargets(2.0, 2.2)
     )
-    assert space.bounds[0] == pytest.approx((2.0, 2.1))
+    assert space.bounds[0] == pytest.approx((2.1, 3.7))
     assert space.merge_window_s is not None
     earliest, latest = space.merge_window_s
     assert earliest == (0.0 if warmup_s == 0 else 2.1)
@@ -30,7 +30,7 @@ def test_coupled_endpoints_stay_in_the_merge_window_and_on_the_road(warmup_s):
     for speed in space.bounds[2]:
         for gap in space.bounds[1]:
             for fraction in (0, 1):
-                scene = space.build_scenario((2.0, gap, speed, fraction))
+                scene = space.build_scenario((space.bounds[0][0], gap, speed, fraction))
                 offset = scene.cutin.x_m - scene.ego.x_m
                 closing = base.ego.speed_mps - speed
                 onset = (offset - VEHICLE_LENGTH_M - gap) / closing
@@ -39,6 +39,14 @@ def test_coupled_endpoints_stay_in_the_merge_window_and_on_the_road(warmup_s):
                 assert scene.cutin.speed_mps == speed
                 assert scene.cutin_controller.target_gap_m == gap
                 assert scene.ego == base.ego and scene.front == base.front
+
+
+def test_zero_lct_floor_keeps_the_coupled_search_space():
+    space = SearchSpaceTranslator().translate(
+        default_scenario(), default_simulation(), RobustnessTargets(0.0, 0.0)
+    )
+    assert space.bounds[0] == pytest.approx((2.0, 3.5))
+    assert space.merge_window_s is not None
 
 
 def test_custom_bounds_keep_the_fourth_parameter_as_a_physical_offset():

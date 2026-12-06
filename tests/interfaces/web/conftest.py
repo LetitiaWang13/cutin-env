@@ -83,13 +83,13 @@ class FakeSearch:
                 cutin=replace(base.cutin, x_m=base.ego.x_m + number, speed_mps=20.0),
             )
             record = _record(scenario, request.simulation)
-            ttc = 4.0 + number / 20 if number % 2 == 0 else 9.0
+            ttc = 3.9 - number / 20 if number % 2 == 0 else 6.0
+            if number == 1:
+                ttc = 1.5  # Ag 5 is below Ag 3's TTC floor.
             last = record.frames[-1]
             last.cutin = _vehicle(last.ego.x_m + 5 + 5 * ttc, speed=20)
             record.merge_start_time_s = 0.0
-            record.merge_completion_time_s = (
-                len(record.frames) - 1
-            ) / request.simulation.physics_hz
+            record.merge_completion_time_s = 4.8 if number % 2 == 0 else 4.2
             evaluation = evaluator.evaluate(record)
             measured = measured_level(
                 evaluation.pairs[1].min_ttc_s, evaluation.lane_change_time_s

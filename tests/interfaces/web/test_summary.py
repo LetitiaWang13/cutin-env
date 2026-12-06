@@ -43,27 +43,27 @@ def test_ego_collision_terminates_with_flags_and_warnings(record):
 def test_summary_scores_observed_lct_and_cutin_ttc(record, make_vehicle):
     rec = record()
     rec.merge_start_time_s = 0.0
-    rec.merge_completion_time_s = 2 / rec.simulation.physics_hz
+    rec.merge_completion_time_s = 2.4
     rec.frames[-1].cutin = make_vehicle(67, speed=15)
     summary = summarize(rec, WARNINGS)
     assert summary["pairs"][1]["min_ttc_s"] == pytest.approx(1.0)
-    assert summary["lane_change_time_s"] == pytest.approx(2 / 30)
-    assert summary["lane_change_duration_s"] == pytest.approx(2 / 30)
+    assert summary["lane_change_time_s"] == pytest.approx(2.4)
+    assert summary["lane_change_duration_s"] == pytest.approx(2.4)
     assert summary["planned_lane_change_duration_s"] == 2
-    assert summary["summary_version"] == "web-lct-duration-v7"
+    assert summary["summary_version"] == "web-ttc-lct-floors-v11"
     robustness = summary["robustness"]
     assert robustness["aggressiveness"] == 5
     assert robustness["measured_level"] == 5
-    assert robustness["targets"] == {"ttc_upper_s": 2.0, "lct_upper_s": 2.2}
+    assert robustness["targets"] == {"ttc_lower_s": 0.0, "lct_lower_s": 0.0}
     assert robustness["ttc_margin_s"] == pytest.approx(1.0)
-    assert robustness["lct_margin_s"] == pytest.approx(2.2 - 2 / 30)
+    assert robustness["lct_margin_s"] == pytest.approx(2.4)
     assert robustness["score_s"] == pytest.approx(1.0)
     assert not robustness["unavailable_reasons"]
     other = summarize(rec, WARNINGS, aggressiveness=1)
     assert other["robustness"]["measured_level"] == robustness["measured_level"]
     assert other["robustness"]["aggressiveness"] == 1
-    assert other["robustness"]["targets"] == {"ttc_upper_s": 11.2, "lct_upper_s": 5.2}
-    assert other["robustness"]["score_s"] == pytest.approx(5.2 - 2 / 30)
+    assert other["robustness"]["targets"] == {"ttc_lower_s": 8.0, "lct_lower_s": 3.7}
+    assert other["robustness"]["score_s"] == pytest.approx(1.0 - 8.0)
 
 
 def test_non_ego_collision_is_reported_as_non_target(record):

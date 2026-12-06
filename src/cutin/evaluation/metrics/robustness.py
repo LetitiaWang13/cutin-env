@@ -1,4 +1,4 @@
-"""Signed robustness of the TTC and lane-change duration upper limits."""
+"""Signed robustness of the TTC and lane-change duration floors."""
 
 from dataclasses import dataclass
 
@@ -9,7 +9,7 @@ from cutin.evaluation.metrics import lct, ttc
 
 @dataclass(frozen=True)
 class RobustnessResult:
-    """Target score and upper-limit-minus-measurement margins, in seconds."""
+    """Target score and signed compliance margins, in seconds."""
 
     score_s: float | None
     ttc_margin_s: float | None
@@ -22,18 +22,18 @@ def from_measurements(
     lane_change: lct.LaneChangeMeasurement,
     targets: RobustnessTargets,
 ) -> RobustnessResult:
-    """Combine margins using min. A nonnegative score meets both limits."""
+    """Return the smaller margin. Positive means strictly inside both limits."""
     ttc_margin = None
     lct_margin = None
     unavailable = []
     if cutin_min_ttc_s is None:
         unavailable.append("no_valid_cutin_ttc")
     else:
-        ttc_margin = targets.ttc_upper_s - cutin_min_ttc_s
+        ttc_margin = cutin_min_ttc_s - targets.ttc_lower_s
     if lane_change.duration_s is None:
         unavailable.append(lane_change.unavailable_reason or "lct_unavailable")
     else:
-        lct_margin = targets.lct_upper_s - lane_change.duration_s
+        lct_margin = lane_change.duration_s - targets.lct_lower_s
     score = (
         min(ttc_margin, lct_margin)
         if ttc_margin is not None and lct_margin is not None

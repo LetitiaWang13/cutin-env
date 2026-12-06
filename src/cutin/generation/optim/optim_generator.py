@@ -1,4 +1,4 @@
-"""Search with BO and keep up to top_k scenarios meeting the requested limits."""
+"""Search with BO and keep up to top_k scenarios in the requested level."""
 
 from dataclasses import dataclass, replace
 from math import isfinite
@@ -33,19 +33,22 @@ class SearchAttempt:
     @property
     def meets_target(self) -> bool:
         score = self.score_s
-        return score is not None and score >= 0
+        return score is not None and score > 0
 
-    @property
-    def eligible(self) -> bool:
-        return self.meets_target and not self.evaluation.collision
+    def eligible(self, requested_level: int) -> bool:
+        return (
+            self.meets_target
+            and self.measured_level == requested_level
+            and not self.evaluation.collision
+        )
 
-    def objective_s(self, targets: RobustnessTargets) -> float | None:
-        """Give BO a lower objective for any eligible scenario than a violation."""
+    def objective_s(self, level: int) -> float | None:
+        """Rank eligible attempts ahead of collisions and out-of-band attempts."""
         score = self.score_s
-        if score is None or self.eligible:
+        if score is None or self.eligible(level):
             return score
-        # The smaller upper limit bounds all feasible margins from above.
-        return min(targets.ttc_upper_s, targets.lct_upper_s) + abs(score)
+        # The search horizon bounds the observed LCT and thus all eligible scores.
+        return self.record.scenario.duration_s + abs(score)
 
 
 @dataclass(frozen=True)
@@ -89,18 +92,18 @@ class SearchReport:
 
     @property
     def selection(self) -> GenerationResult:
-        """Up to top_k unique non-collision attempts meeting the requested limits."""
+        """Up to top_k unique collision-free attempts in the requested level."""
         best: dict[tuple[float, float, float, float], SearchAttempt] = {}
         for attempt in self.scored:
-            if attempt.eligible:
+            if attempt.eligible(self.requested_level):
                 best.setdefault(_search_key(attempt.record), attempt)
         kept = list(best.values())[: self.top_k]
         found = len(kept)
         note = None
         if found < self.top_k:
             note = (
-                f"Found {found} scenarios meeting the Ag {self.requested_level} "
-                f"limits. Requested {self.top_k}."
+                f"Found {found} scenarios in measured Ag {self.requested_level}. "
+                f"Requested {self.top_k}."
             )
         return GenerationResult(
             tuple(attempt.record for attempt in kept),
@@ -124,11 +127,11 @@ def _search_key(record: ScenarioRecord) -> tuple[float, float, float, float]:
 
 class OptimGenerator(Generator):
     def run(self) -> GenerationResult:
-        """Return at most top_k scenarios meeting the requested limits."""
+        """Return at most top_k scenarios in the requested level."""
         return self.search().selection
 
     def search(self) -> SearchReport:
-        """Search for small nonnegative robustness scores and report all attempts."""
+        """Search for the smallest positive robustness and report all attempts."""
         generation = self.config.generation
         base = generation.base_scenario
         if base is None:
@@ -176,7 +179,7 @@ class OptimGenerator(Generator):
                 measured_level(ttc_s, lct_s),
             )
             attempts.append(attempt)
-            objective = attempt.objective_s(targets)
+            objective = attempt.objective_s(level)
             if objective is None:
                 optimizer.discard()
             else:

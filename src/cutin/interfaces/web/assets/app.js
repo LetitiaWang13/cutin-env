@@ -56,8 +56,11 @@ const reasonText = reasons => (reasons || []).map(reason => REASONS[reason] || r
 export function figures(metrics) {
   // The three headline numbers of a run, each with the limit it is compared with.
   const {pairs, lane_change_time_s, lane_change_duration_s, planned_lane_change_duration_s, robustness, summary_version, cut_in} = metrics;
-  const current = summary_version === 'web-lct-duration-v7';
-  const hasDuration = current || summary_version === 'web-lct-duration-v6';
+  const current = summary_version === 'web-ttc-lct-floors-v11';
+  const ttcFloor = current || summary_version === 'web-ttc-floor-v10';
+  const maxScore = summary_version === 'web-lct-duration-v8';
+  const inclusive = ttcFloor || maxScore || ['web-lct-duration-v7', 'web-lct-duration-v9'].includes(summary_version);
+  const hasDuration = inclusive || summary_version === 'web-lct-duration-v6';
   const legacyOnset = summary_version === 'web-longitudinal-v3' || summary_version === 'web-lct-onset-v5';
   const cutin = (pairs || []).find(pair => pair.other_role === 'cut_in');
   const reasons = reasonText(robustness?.unavailable_reasons);
@@ -75,18 +78,22 @@ export function figures(metrics) {
   } else if (lct === null) {
     lctNote = unavailable(/merge/i) || 'no lane-change time';
   } else {
-    const limit = targets ? `limit ${current ? 'at most' : 'under'} ${targets.lct_upper_s} s${margin(robustness.lct_margin_s)} · ` : '';
+    const lctLimit = targets && (current ? `at least ${targets.lct_lower_s}` : `${inclusive ? 'at most' : 'under'} ${targets.lct_upper_s}`);
+    const limit = lctLimit ? `limit ${lctLimit} s${margin(robustness.lct_margin_s)} · ` : '';
     lctNote = `${limit}planned ${quantity(planned_lane_change_duration_s ?? null, 's')}`;
   }
   const ttc = cutin?.min_ttc_s ?? null;
-  const ttcNote = ttc === null ? (unavailable(/TTC/) || 'no valid TTC') : (targets ? `limit ${current ? 'at most' : 'under'} ${targets.ttc_upper_s} s${margin(robustness.ttc_margin_s)}` : '');
+  const ttcLimit = targets && (ttcFloor ? `at least ${targets.ttc_lower_s}` : `${inclusive ? 'at most' : 'under'} ${targets.ttc_upper_s}`);
+  const ttcNote = ttc === null ? (unavailable(/TTC/) || 'no valid TTC') : (ttcLimit ? `limit ${ttcLimit} s${margin(robustness.ttc_margin_s)}` : '');
   const score = robustness?.score_s ?? null;
   let scoreNote;
   if (!robustness) scoreNote = 'not scored';
   else if (score === null) scoreNote = reasons.length ? reasons.join(', ') : 'not available';
   else {
-    const inside = current ? score > 0 : score < 0;
-    const status = score === 0 ? 'on a limit' : inside ? 'inside both limits' : 'outside a limit';
+    const inside = inclusive ? score > 0 : score < 0;
+    const status = score === 0 ? (current ? 'on a limit (not eligible)' : 'on a limit') : inside
+      ? (maxScore ? 'inside at least one limit' : 'inside both limits')
+      : (maxScore ? 'outside both limits' : 'outside a limit');
     scoreNote = `${status} · target Ag ${robustness.aggressiveness}${robustness.measured_level == null ? '' : `, measured Ag ${robustness.measured_level}`}`;
   }
   return {
@@ -105,7 +112,9 @@ export function detailText(metrics, termination) {
 export function levelText(level, levels) {
   const targets = levels?.find(item => item.level === level);
   if (!targets) return '';
-  return `Ag ${level} requires minimum TTC at most ${targets.ttc_upper_s} s and observed lane-change duration at most ${targets.lct_upper_s} s. Higher levels have stricter limits.`;
+  const ceiling = levels.find(item => item.level === level - 1)?.ttc_lower_s;
+  const band = `TTC > ${targets.ttc_lower_s} s${ceiling == null ? '' : ` and < ${ceiling} s`}`;
+  return `Ag ${level} search requires minimum ${band} and observed lane-change duration > ${targets.lct_lower_s} s. Collision-free results are ordered by smallest positive robustness score.`;
 }
 export function rangesText(parameters) {
   if (!parameters?.length) return '';
@@ -115,7 +124,7 @@ export function rangesText(parameters) {
 }
 export function progressText(job) {
   const best = job.best_score_s === null ? 'no qualifying run yet' : `best score ${job.best_score_s.toFixed(2)} s`;
-  return `Simulation ${job.completed} of ${job.total} · ${best} · ${job.in_level} meet Ag ${job.requested_level} · ${job.collisions} collisions`;
+  return `Simulation ${job.completed} of ${job.total} · ${best} · ${job.in_level} in measured Ag ${job.requested_level} (collision-free) · ${job.collisions} collisions`;
 }
 export function levelSummary(job) {
   const order = ['1', '2', '3', '4', '5', 'none'];
@@ -127,7 +136,7 @@ export function searchText(metrics) {
   if (!search) return '';
   const p = search.parameters;
   const scoring = Object.hasOwn(search, 'score_s')
-    ? `${metrics.summary_version === 'web-lct-duration-v7' ? '' : 'legacy '}robustness ${quantity(search.score_s, 's')}`
+    ? `${metrics.summary_version === 'web-ttc-lct-floors-v11' ? '' : 'legacy '}robustness ${quantity(search.score_s, 's')}`
     : `legacy matching loss ${search.matching_loss?.toFixed(3) ?? 'n/a'}`;
   return `Optimizer result ${search.rank} of ${search.kept} (target Ag ${search.requested_level}) · simulation ${search.attempt} of ${search.attempts} · ${scoring} · planned merge duration ${p.lane_change_duration_s.toFixed(2)} s · trigger gap ${p.target_gap_m.toFixed(1)} m · cut-in speed ${p.cutin_speed_mps.toFixed(1)} m/s · start offset ${p.cutin_offset_m.toFixed(1)} m`;
 }
@@ -227,12 +236,12 @@ async function start() {
     $('level-hint').textContent = levelText(getLevel(), defaults.search.levels);
   }
   function buildLevels(levels) {
-    $('level').replaceChildren(...levels.map(({level, ttc_upper_s}) => {
+    $('level').replaceChildren(...levels.map(({level, ttc_lower_s}) => {
       const label = document.createElement('label'); label.className = 'level-option';
       const radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'level'; radio.value = String(level);
       const number = document.createElement('strong'); number.textContent = level;
       const name = document.createElement('span'); name.textContent = level === 1 ? 'mildest' : level === levels.length ? 'most aggressive' : '\u00a0';
-      const range = document.createElement('small'); range.textContent = `TTC under ${ttc_upper_s} s`;
+      const range = document.createElement('small'); range.textContent = `TTC above ${ttc_lower_s} s`;
       label.append(radio, number, name, range);
       return label;
     }));
@@ -382,8 +391,8 @@ async function start() {
       if (job.state === 'error') throw Error(job.error);
       const where = `${job.completed} simulations · ${levelSummary(job)} · ${job.collisions} collisions`;
       if (!job.results.length) {
-        feedback(`No collision-free scenario met the Ag ${job.requested_level} limits (${where}). Try more simulations, another level, or different ego and front positions.`, 'error');
-        message(`No scenario met the Ag ${job.requested_level} limits.`);
+        feedback(`No collision-free scenario qualified for Ag ${job.requested_level} (${where}). Try more simulations, another level, or different ego and front positions.`, 'error');
+        message(`No collision-free matching scenario for Ag ${job.requested_level}.`);
         return;
       }
       const loaded = [];
@@ -392,7 +401,7 @@ async function start() {
       nameEdited = false;
       refresh(job.results[0].id);
       show(loaded[0][1], job.results[0].id);
-      feedback(`Kept ${job.results.length} of ${job.top_k} requested scenarios meeting the Ag ${job.requested_level} limits (${where}). ${job.note ? `${job.note} ` : ''}Result 1 is loaded in the replay above${job.results.length > 1 ? '; the others are in its dropdown' : ''}. All kept results are in the runs folder.`, 'success');
+      feedback(`Kept ${job.results.length} of ${job.top_k} requested scenarios in measured Ag ${job.requested_level} (${where}). ${job.note ? `${job.note} ` : ''}Result 1 is loaded in the replay above${job.results.length > 1 ? '; the others are in its dropdown' : ''}. All kept results are in the runs folder.`, 'success');
       $('go-replay').hidden = false;
     } catch (error) { feedback(`Optimization failed: ${error.message}`, 'error'); message(error.message); }
     finally { newSeed(); jobId = null; busy = false; $('progress-box').hidden = true; $('run').textContent = 'Optimize and save'; updatePositions(); }

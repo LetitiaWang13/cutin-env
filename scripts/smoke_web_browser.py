@@ -130,9 +130,9 @@ with TemporaryDirectory() as directory:
             # Leave Advanced open: later steps edit the search budget.
             assert page.locator("input[name=level]").count() == 5
             expect(page.locator('input[name=level][value="5"]')).to_be_checked()
-            expect(page.locator("#level-hint")).to_contain_text("under 2 s")
+            expect(page.locator("#level-hint")).to_contain_text("TTC > 0 s and < 2 s")
             page.locator('input[name=level][value="3"]').check()
-            expect(page.locator("#level-hint")).to_contain_text("under 4.9 s")
+            expect(page.locator("#level-hint")).to_contain_text("TTC > 3 s and < 4.9 s")
             expect(page.locator("#search-ranges")).to_contain_text(
                 "start offset ahead of ego 0–40 m"
             )
@@ -151,7 +151,7 @@ with TemporaryDirectory() as directory:
             expect(page.locator("#status")).to_contain_text("Loaded", timeout=60000)
             expect(page.locator("#progress-box")).to_be_hidden()
             expect(page.locator("#run-feedback")).to_contain_text("Kept 2 of 2")
-            expect(page.locator("#run-feedback")).to_contain_text("Ag 5 limits")
+            expect(page.locator("#run-feedback")).to_contain_text("measured Ag 5")
             expect(page.locator("#saved option:checked")).to_have_text(
                 "Input 1 · result 1"
             )
@@ -175,7 +175,7 @@ with TemporaryDirectory() as directory:
             assert saved["record"]["scenario"]["front"]["x_m"] == 1234.125
             metrics = saved["metrics"]
             score = metrics["robustness"]["score_s"]
-            assert score is not None
+            assert score is not None and score > 0
             (cutin_pair,) = [p for p in metrics["pairs"] if p["other_role"] == "cut_in"]
             expect(page.locator("#fig-ttc")).to_have_text(
                 f"{cutin_pair['min_ttc_s']:.3f} s"
@@ -186,8 +186,8 @@ with TemporaryDirectory() as directory:
             expect(page.locator("#fig-lct-label")).to_have_text("LCT (duration)")
             expect(page.locator("#fig-score")).to_have_text(f"{score:.3f} s")
             expect(page.locator("#fig-score-label")).to_have_text("Robustness score")
-            expect(page.locator("#fig-ttc-note")).to_contain_text("limit under 2 s")
-            expect(page.locator("#fig-lct-note")).to_contain_text("limit under 2.2 s")
+            expect(page.locator("#fig-ttc-note")).to_contain_text("limit at least 0 s")
+            expect(page.locator("#fig-lct-note")).to_contain_text("limit at least 0 s")
             assert page.locator("#pairs, #metrics, #assessment").count() == 0
             page.get_by_role("button", name="Reset to defaults").click()
             expect(front).to_have_value("170")
@@ -201,7 +201,7 @@ with TemporaryDirectory() as directory:
             page.get_by_label("Random starts").fill("1")
             page.get_by_role("button", name="Optimize and save").click()
             expect(page.locator("#run-feedback")).to_contain_text(
-                "No collision-free scenario met the Ag 3 limits", timeout=60000
+                "No collision-free scenario qualified for Ag 3", timeout=60000
             )
             expect(page.locator("#run-feedback")).to_contain_text("unclassified: 3")
             assert page.locator("#saved option").count() == 2
@@ -256,12 +256,11 @@ with TemporaryDirectory() as directory:
             expect(page.locator("#status")).to_contain_text("-Input 1-1.")
             metrics["summary_version"] = "web-longitudinal-v2"
             metrics["lane_change_time_s"] = metrics.pop("lane_change_duration_s")
-            legacy_lct_margin = metrics["lane_change_time_s"] - 2.8
-            metrics["robustness"]["targets"]["lct_upper_s"] = 2.8
-            metrics["robustness"]["lct_margin_s"] = legacy_lct_margin
-            metrics["robustness"]["score_s"] = max(
-                metrics["robustness"]["ttc_margin_s"], legacy_lct_margin
-            )
+            legacy = metrics["robustness"]
+            legacy["targets"] = {"ttc_upper_s": 2.0, "lct_upper_s": 2.8}
+            legacy["ttc_margin_s"] = cutin_pair["min_ttc_s"] - 2.0
+            legacy["lct_margin_s"] = metrics["lane_change_time_s"] - 2.8
+            legacy["score_s"] = max(legacy["ttc_margin_s"], legacy["lct_margin_s"])
             (folder / "metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
             page.get_by_role("button", name="Load saved run").click()
             expect(page.locator("#fig-lct-label")).to_have_text("LCT (legacy)")

@@ -203,7 +203,7 @@ class BOOptimizerTests(unittest.TestCase):
         self.assertEqual(len(updated), len(optimizer.X))
         np.testing.assert_allclose(
             optimizer.Y[:, 0],
-            [attempt.objective_s(report.targets) for attempt in updated],
+            [attempt.objective_s(report.requested_level) for attempt in updated],
         )
         for attempt, row in zip(updated, optimizer.X, strict=True):
             scenario = attempt.record.scenario
@@ -230,7 +230,7 @@ class BOOptimizerTests(unittest.TestCase):
         for record in result.records:
             evaluation = evaluator.evaluate(record)
             self.assertFalse(evaluation.collision)
-            self.assertGreaterEqual(evaluation.robustness.score_s, 0)
+            self.assertGreater(evaluation.robustness.score_s, 0)
         self.assertEqual(base.cutin.x_m, 90)
 
     def _scripted_search(self, specs, *, top_k=5, level=3, api="search"):
@@ -322,24 +322,28 @@ class BOOptimizerTests(unittest.TestCase):
 
     def test_run_keeps_five_distinct_scenarios_with_lowest_passing_scores(self):
         specs = [
-            ("a", 3.2, 3.4, False),
-            ("b", 3.5, 3.4, False),
-            ("c", 3.8, 3.4, False),
-            ("d", 4.1, 3.4, False),
-            ("e", 4.4, 3.4, False),
-            ("f", 4.7, 3.4, False),
-            ("a", 3.2, 3.7, False),
-            ("g", 2.4, 2.8, False),
-            ("h", 3.5, 3.5, True),
+            ("a", 3.3, 3.5, False),
+            ("b", 3.5, 3.5, False),
+            ("c", 3.7, 3.5, False),
+            ("d", 3.9, 3.5, False),
+            ("e", 4.1, 3.5, False),
+            ("f", 3.2, 3.5, False),
+            ("a", 3.3, 3.2, False),
+            ("g", 5.5, 4.1, False),
+            ("h", 3.4, 3.4, True),
             ("i", None, None, False),
-            ("j", 5.0, 3.0, False),
-            ("k", 4.0, 3.8, False),
+            ("j", 2.9, 3.3, False),
+            ("k", 3.0, 3.4, False),
         ]
         report, scripted = self._scripted_search(specs)
         np.testing.assert_allclose(
-            scripted.updates, [0.4, 0.4, 0.4, 0.4, 0.4, 0.2, 0.1, 1.0, 4.1, 3.9, 0.0]
+            scripted.updates, [0.3, 0.4, 0.4, 0.4, 0.4, 0.2, 0.1, 13, 12.3, 12.1, 12]
         )
         self.assertEqual(scripted.discards, 1)
+        boundary = report.attempts[-1]
+        self.assertEqual(boundary.measured_level, 3)
+        self.assertEqual(boundary.score_s, 0.0)
+        self.assertFalse(boundary.eligible(3))
         result = report.selection
         self.assertIsNone(result.note)
         self.assertEqual(len(result.records), 5)
@@ -350,29 +354,44 @@ class BOOptimizerTests(unittest.TestCase):
             evaluation = evaluator.evaluate(record)
             self.assertFalse(evaluation.collision)
             observed.append(evaluation.robustness.score_s)
-        np.testing.assert_allclose(observed, [0.0, 0.1, 0.2, 0.4, 0.4])
+        np.testing.assert_allclose(observed, [0.1, 0.2, 0.4, 0.4, 0.4])
         offsets = [r.scenario.cutin.x_m - r.scenario.ego.x_m for r in result.records]
-        self.assertEqual(offsets, [11, 1, 6, 2, 3])
+        self.assertEqual(offsets, [1, 6, 2, 3, 4])
 
     def test_shortage_returns_the_matches_found_without_padding(self):
         specs = [
-            ("a", 3.3, 3.4, False),
-            ("b", 3.6, 3.5, False),
-            ("c", 4.2, 3.6, False),
-            ("d", 9.0, 4.8, False),
-            ("e", 1.2, 2.2, False),
-            ("f", 4.91, 3.0, False),
+            ("a", 3.2, 3.3, False),
+            ("b", 3.5, 3.4, False),
+            ("c", 3.6, 3.5, False),
+            ("d", 6.0, 4.1, False),
+            ("e", 1.5, 1.6, False),
+            ("f", 2.9, 3.3, False),
         ]
         result, _scripted = self._scripted_search(specs, api="run")
-        self.assertEqual(len(result.records), 4)
+        self.assertEqual(len(result.records), 3)
         self.assertEqual(
-            result.note,
-            "Found 4 scenarios meeting the Ag 3 limits. Requested 5.",
+            result.note, "Found 3 scenarios in measured Ag 3. Requested 5."
         )
         targets = AggressivenessTranslator().translate(3)
         evaluator = Evaluator(EvaluationConfig(targets))
         for record in result.records:
-            self.assertGreaterEqual(evaluator.evaluate(record).robustness.score_s, 0)
+            self.assertGreater(evaluator.evaluate(record).robustness.score_s, 0)
+
+    def test_ag_1_does_not_keep_ag_5_or_single_limit_matches(self):
+        report, scripted = self._scripted_search(
+            [
+                ("a", 8.8, 4.1, False),
+                ("b", 1.5, 4.1, False),
+                ("c", 7.0, 4.1, False),
+                ("d", 8.8, 3.5, False),
+            ],
+            level=1,
+        )
+        ag1, *rejected = report.attempts
+        self.assertEqual([a.measured_level for a in report.attempts], [1, 5, 2, None])
+        self.assertFalse(any(a.meets_target for a in rejected))
+        self.assertEqual(report.selection.records, (ag1.record,))
+        self.assertLess(scripted.updates[0], min(scripted.updates[1:]))
 
     def test_top_k_must_be_a_positive_integer(self):
         config = UserConfig(
@@ -464,7 +483,7 @@ class BOOptimizerTests(unittest.TestCase):
         self.assertEqual([attempt.number for attempt in scored], [2, 3, 5])
         np.testing.assert_allclose(
             optimizer.Y[:, 0],
-            [attempt.objective_s(report.targets) for attempt in scored],
+            [attempt.objective_s(report.requested_level) for attempt in scored],
         )
         self.assertEqual(
             [attempt.number for attempt in report.scored],

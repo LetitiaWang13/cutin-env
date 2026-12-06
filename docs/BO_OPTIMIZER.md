@@ -148,12 +148,12 @@ def candidate_to_scenario(base, parameters):
 The generator must then execute the existing adapter and evaluator, extract one
 finite objective, and call `optimizer.update(parameters, objective)`.
 The [Python generator workflow](../README.md#run-bayesian-optimization) uses
-the signed robustness score for collision-free proposals that meet the requested
-limits. Other scored proposals use the smaller upper limit plus the absolute
-score, which places them above every eligible proposal for minimization.
-A proposal with missing TTC or an uncompleted merge contributes no training
-observation. The search report retains all attempts and selects up to `top_k`
-distinct collision-free runs that meet both limits.
+the signed robustness score for collision-free proposals in the requested level
+with both TTC and LCT strictly above their floors. Other scored proposals use
+the simulation horizon plus the absolute score, which places them above every
+eligible proposal for minimization. A proposal with missing TTC or an uncompleted
+merge contributes no training observation. The search report retains all attempts
+and selects up to `top_k` distinct eligible runs.
 
 ## Limits and verification
 
