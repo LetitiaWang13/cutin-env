@@ -72,7 +72,7 @@ assert.equal(shown.lct.label, 'LCT (duration)');
 assert.equal(shown.lct.value, '2.400 s');
 assert.match(shown.lct.note, /limit at least 0 s · margin \+2\.40 s/);
 assert.match(shown.lct.note, /planned 2\.500 s/);
-assert.equal(shown.score.value, '1.234 s');
+assert.equal(shown.score.value, '1.234');
 assert.match(shown.score.note, /inside both limits · target Ag 5, measured Ag 5/);
 const oldTargets = {ttc_upper_s: 2, lct_upper_s: 2.2};
 const v8 = {...metrics, summary_version: 'web-lct-duration-v8',
@@ -203,7 +203,7 @@ for (const camera of [0, 1.5, 100, -3]) {
 def test_optimization_text_helpers():
     run_node(
         r"""
-const {levelText, rangesText, progressText, levelSummary, searchText} = app;
+const {levelText, progressText, levelSummary, searchText} = app;
 const levels = [
   {level: 3, ttc_lower_s: 3, lct_lower_s: 3.1},
   {level: 4, ttc_lower_s: 2, lct_lower_s: 2.8},
@@ -212,20 +212,12 @@ const levels = [
 assert.match(levelText(3, levels), /Ag 3.*TTC > 3 s.*duration > 3\.1 s/);
 assert.match(levelText(5, levels), /TTC > 0 s and < 2 s/);
 assert.equal(levelText(9, levels), '');
-const parameters = [
-  {name: 'target_gap_m', low: 2, high: 20},
-  {name: 'initial_relative_distance_m', low: 0, high: 40},
-];
-const ranges = rangesText(parameters);
-assert.match(ranges, /merge trigger gap 2–20 m/);
-assert.match(ranges, /start offset ahead of ego 0–40 m/);
-assert.equal(rangesText([]), '');
 const job = {completed: 7, total: 100, best_score_s: null, in_level: 0, collisions: 2,
   requested_level: 4, levels: {'5': 2, none: 5}};
 assert.match(progressText(job), /Simulation 7 of 100 · no qualifying run yet/);
 assert.match(progressText(job), /0 in measured Ag 4 \(collision-free\) · 2 collisions/);
 job.best_score_s = 0.123;
-assert.match(progressText(job), /best score 0\.12 s/);
+assert.match(progressText(job), /best score 0\.12(?! s)/);
 assert.equal(levelSummary(job), 'level 5: 2, unclassified: 5');
 assert.equal(levelSummary({levels: {}}), 'no simulations finished');
 assert.equal(searchText({}), '');
@@ -234,7 +226,7 @@ const search = {rank: 1, kept: 3, attempt: 37, attempts: 100, score_s: 0.5,
   cutin_speed_mps: 20, cutin_offset_m: 31}};
 const shown = searchText({summary_version: 'web-ttc-lct-floors-v11', search});
 assert.match(shown, /result 1 of 3 \(target Ag 5\) · simulation 37 of 100/);
-assert.match(shown, /robustness 0\.500 s · planned merge duration 2\.50 s/);
+assert.match(shown, /robustness 0\.500 · planned merge duration 2\.50 s/);
 delete search.score_s;
 search.matching_loss = 0.75;
 assert.match(searchText({search}), /legacy matching loss 0\.750/);

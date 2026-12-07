@@ -144,11 +144,10 @@ button:disabled { opacity: .45; cursor: default; }
 .level-option input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .level-option strong { font-size: 26px; line-height: 1.1; font-weight: 700; }
 .level-option span { min-height: 1.3em; color: var(--ink-2); font-size: 12.5px; }
-.level-option small { color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .level-option:hover { background: var(--bg); }
 .level-option:has(input:checked) { background: var(--ink); border-color: var(--ink); color: var(--surface); }
-.level-option:has(input:checked) :is(span, small) { color: color-mix(in srgb, var(--surface) 78%, transparent); }
+.level-option:has(input:checked) :is(span) { color: color-mix(in srgb, var(--surface) 78%, transparent); }
 .level-option:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
 .level-hint { max-width: none; margin: 12px 0 16px; font-size: 13.5px; }
 .keep-field { grid-template-columns: minmax(0, 220px); }
-@media (max-width: 520px) { .level-group { gap: 6px; } .level-option { padding: 10px 2px; } .level-option span, .level-option small { font-size: 11px; } }
+@media (max-width: 520px) { .level-group { gap: 6px; } .level-option { padding: 10px 2px; } .level-option span { font-size: 11px; } }
