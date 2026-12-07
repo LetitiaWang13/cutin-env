@@ -133,9 +133,6 @@ with TemporaryDirectory() as directory:
             expect(page.locator("#level-hint")).to_contain_text("TTC > 0 s and < 2 s")
             page.locator('input[name=level][value="3"]').check()
             expect(page.locator("#level-hint")).to_contain_text("TTC > 3 s and < 4.9 s")
-            expect(page.locator("#search-ranges")).to_contain_text(
-                "start offset ahead of ego 0–40 m"
-            )
             page.locator('input[name=level][value="5"]').check()
             page.get_by_label("Simulations (max)").fill("6")
             page.get_by_label("Random starts").fill("3")
@@ -184,7 +181,7 @@ with TemporaryDirectory() as directory:
                 f"{metrics['lane_change_time_s']:.3f} s"
             )
             expect(page.locator("#fig-lct-label")).to_have_text("LCT (duration)")
-            expect(page.locator("#fig-score")).to_have_text(f"{score:.3f} s")
+            expect(page.locator("#fig-score")).to_have_text(f"{score:.3f}")
             expect(page.locator("#fig-score-label")).to_have_text("Robustness score")
             expect(page.locator("#fig-ttc-note")).to_contain_text("limit at least 0 s")
             expect(page.locator("#fig-lct-note")).to_contain_text("limit at least 0 s")

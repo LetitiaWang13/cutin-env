@@ -8,7 +8,6 @@
 <body>
 <header class="masthead">
   <h1>Critical Scenario Generator</h1>
-  <p>Pick a target aggressiveness level. The optimizer searches for collision-free cut-ins that meet its TTC and lane-change duration limits. Saved results are available in the replay below.</p>
 </header>
 <main>
 <section class="replay-panel" aria-labelledby="replay-title">
@@ -42,7 +41,6 @@
       <div id="level" class="level-group" role="radiogroup" aria-label="Aggressiveness level"></div>
       <p id="level-hint" class="hint level-hint" aria-live="polite"></p>
       <div id="search-fields" class="field-grid keep-field"></div>
-      <p id="search-ranges" class="hint"></p>
     </fieldset>
     <div class="form-grid">
       <fieldset class="vehicles-set"><legend>Starting conditions</legend>
@@ -51,10 +49,9 @@
           <div class="vehicle-card front"><h3>Front <small>lane 1</small></h3><div id="front-fields" class="field-grid"></div></div>
         </div>
         <output id="offsets" class="offsets" aria-live="polite"></output>
-        <p class="hint">Positions are world x at tick 0. Same-lane center spacing needs vehicle length + 0.1 m clearance. The cut-in car starts in the left lane; the optimizer chooses where, and how fast.</p>
         <div id="position-errors" class="feedback error" role="alert" hidden><strong>Fix initial positions before running</strong><ul id="position-error-list"></ul></div>
       </fieldset>
-      <fieldset><legend>Experiment</legend><div id="experiment-fields" class="field-grid"></div><p class="hint">The scenario seed is drawn at random on every page load, reset and new input; type one to repeat a scenario.</p></fieldset>
+      <fieldset><legend>Experiment</legend><div id="experiment-fields" class="field-grid"></div></fieldset>
     </div>
     <details class="advanced"><summary>Advanced: search budget, numerical rates and warning thresholds</summary>
       <div class="adv-grid">

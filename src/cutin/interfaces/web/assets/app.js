@@ -38,6 +38,9 @@ export function initialPositionIssues(scenario, vehicle, clearance = 0.1) {
   }));
   return issues;
 }
+export function plain(value) {
+  return value === null || value === undefined ? 'n/a' : value.toFixed(3);
+}
 export function quantity(value, unit) {
   return value === null ? 'n/a' : `${value.toFixed(3)} ${unit}`;
 }
@@ -99,7 +102,7 @@ export function figures(metrics) {
   return {
     ttc: {value: quantity(ttc, 's'), note: ttcNote},
     lct: {label: lctLabel, value: quantity(lct, 's'), note: lctNote},
-    score: {label: current || !robustness ? 'Robustness score' : 'Legacy robustness score', value: robustness ? quantity(score, 's') : 'n/a', note: scoreNote},
+    score: {label: current || !robustness ? 'Robustness score' : 'Legacy robustness score', value: robustness ? plain(score) : 'n/a', note: scoreNote},
   };
 }
 export function detailText(metrics, termination) {
@@ -116,14 +119,8 @@ export function levelText(level, levels) {
   const band = `TTC > ${targets.ttc_lower_s} s${ceiling == null ? '' : ` and < ${ceiling} s`}`;
   return `Ag ${level} search requires minimum ${band} and observed lane-change duration > ${targets.lct_lower_s} s. Collision-free results are ordered by smallest positive robustness score.`;
 }
-export function rangesText(parameters) {
-  if (!parameters?.length) return '';
-  const names = {lane_change_duration_s: ['merge duration', 's'], target_gap_m: ['merge trigger gap', 'm'], initial_speed_mps: ['cut-in speed', 'm/s'], initial_relative_distance_m: ['start offset ahead of ego', 'm']};
-  const parts = parameters.map(item => { const [text, unit] = names[item.name] || [item.name, '']; return `${text} ${item.low}–${item.high} ${unit}`; });
-  return `The optimizer chooses the cut-in car's ${parts.join(', ')} within these outer ranges. It couples starting position with speed when the scene allows an estimated merge window.`;
-}
 export function progressText(job) {
-  const best = job.best_score_s === null ? 'no qualifying run yet' : `best score ${job.best_score_s.toFixed(2)} s`;
+  const best = job.best_score_s === null ? 'no qualifying run yet' : `best score ${job.best_score_s.toFixed(2)}`;
   return `Simulation ${job.completed} of ${job.total} · ${best} · ${job.in_level} in measured Ag ${job.requested_level} (collision-free) · ${job.collisions} collisions`;
 }
 export function levelSummary(job) {
@@ -136,7 +133,7 @@ export function searchText(metrics) {
   if (!search) return '';
   const p = search.parameters;
   const scoring = Object.hasOwn(search, 'score_s')
-    ? `${metrics.summary_version === 'web-ttc-lct-floors-v11' ? '' : 'legacy '}robustness ${quantity(search.score_s, 's')}`
+    ? `${metrics.summary_version === 'web-ttc-lct-floors-v11' ? '' : 'legacy '}robustness ${plain(search.score_s)}`
     : `legacy matching loss ${search.matching_loss?.toFixed(3) ?? 'n/a'}`;
   return `Optimizer result ${search.rank} of ${search.kept} (target Ag ${search.requested_level}) · simulation ${search.attempt} of ${search.attempts} · ${scoring} · planned merge duration ${p.lane_change_duration_s.toFixed(2)} s · trigger gap ${p.target_gap_m.toFixed(1)} m · cut-in speed ${p.cutin_speed_mps.toFixed(1)} m/s · start offset ${p.cutin_offset_m.toFixed(1)} m`;
 }
@@ -236,13 +233,12 @@ async function start() {
     $('level-hint').textContent = levelText(getLevel(), defaults.search.levels);
   }
   function buildLevels(levels) {
-    $('level').replaceChildren(...levels.map(({level, ttc_lower_s}) => {
+    $('level').replaceChildren(...levels.map(({level}) => {
       const label = document.createElement('label'); label.className = 'level-option';
       const radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'level'; radio.value = String(level);
       const number = document.createElement('strong'); number.textContent = level;
-      const name = document.createElement('span'); name.textContent = level === 1 ? 'mildest' : level === levels.length ? 'most aggressive' : '\u00a0';
-      const range = document.createElement('small'); range.textContent = `TTC above ${ttc_lower_s} s`;
-      label.append(radio, number, name, range);
+      const name = document.createElement('span'); name.textContent = level === 1 ? 'less aggressive' : level === levels.length ? 'most aggressive' : '\u00a0';
+      label.append(radio, number, name);
       return label;
     }));
   }
@@ -478,7 +474,6 @@ async function start() {
   draw();
   try { defaults = await request('/api/defaults');
     buildLevels(defaults.search.levels);
-    $('search-ranges').textContent = rangesText(defaults.search.parameters);
     preset();
     if (!defaults.search.available) {
       optimizerMissing = true; $('run').disabled = true;
